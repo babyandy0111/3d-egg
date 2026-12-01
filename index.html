@@ -1,0 +1,1959 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>金黃脆皮・手作雞蛋糕｜3D 客製化線上點餐</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Noto Sans TC & Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <!-- Tailwind 自訂色彩與字體設定 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            cream: {
+              50: '#FAF6F0',
+              100: '#F5EDE1',
+              200: '#EADBC5',
+              300: '#DEC4A1',
+            },
+            coffee: {
+              700: '#5C3A21',
+              800: '#3D2B1F',
+              900: '#2A1D15',
+            },
+            caramel: {
+              500: '#E58A1E',
+              600: '#D98A2B',
+              700: '#B45309',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    html, body {
+      height: 100dvh;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #FAF6F0;
+      color: #3D2B1F;
+    }
+    /* 全螢幕 3D 畫布容器漸層背景 */
+    #canvas-wrapper {
+      background: radial-gradient(circle at 50% 38%, #FFFDF9 0%, #FAF6F0 52%, #EFE2CE 100%);
+      touch-action: none;
+    }
+    /* 隱藏水平捲軸但保留流暢滑動（手機橫向口味選單） */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* 浮動毛玻璃面板自訂微捲軸 */
+    .sheet-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .sheet-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .sheet-scroll::-webkit-scrollbar-thumb {
+      background: rgba(222, 196, 161, 0.7);
+      border-radius: 9999px;
+    }
+  </style>
+  <!-- Import Map 載入 Three.js 與 OrbitControls -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="antialiased selection:bg-caramel-500 selection:text-white overflow-hidden select-none">
+
+  <!-- 1. 全螢幕 3D 沉浸式舞台 (100dvh 作為整個網站的唯一視覺背景主軸) -->
+  <div id="canvas-wrapper" class="fixed inset-0 w-full h-full z-0">
+    <!-- Three.js 畫布掛載點 -->
+    <div id="three-container" class="w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+    <!-- 載入提示遮罩 -->
+    <div id="loading-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-cream-50/95 backdrop-blur-md z-30 transition-opacity duration-500">
+      <div class="w-11 h-11 border-4 border-cream-300 border-t-caramel-600 rounded-full animate-spin mb-2.5"></div>
+      <p class="text-xs md:text-sm font-semibold text-coffee-800">正在出爐 3D 脆皮雞蛋糕...</p>
+    </div>
+
+    <!-- 內餡狀態浮動標示卡片（位於 3D 模型上方安全視覺區，不與底部表單重疊） -->
+    <div id="filling-callout" class="fixed top-16 sm:top-20 left-3.5 sm:left-6 lg:left-8 z-10 pointer-events-none transition-all duration-300 opacity-0 -translate-y-2">
+      <div class="bg-white/80 backdrop-blur-md border border-amber-200/80 px-3.5 py-2 rounded-2xl shadow-lg max-w-[235px] sm:max-w-[270px]">
+        <div class="flex items-center gap-1.5 text-xs font-black text-caramel-700">
+          <span id="callout-dot" class="w-2.5 h-2.5 rounded-full bg-caramel-500 animate-ping"></span>
+          <span id="callout-title">濃郁卡士達</span>
+        </div>
+        <p id="callout-desc" class="text-[11px] text-coffee-700 leading-snug mt-0.5">飽滿香草籽奶黃流心球＋濃稠欲滴卡士達水滴</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 頂部浮動精簡 HUD 導覽列 -->
+  <header class="fixed top-0 inset-x-0 z-20 pointer-events-none px-3.5 py-2.5 sm:px-6 sm:py-4 flex items-center justify-between gap-2">
+    <!-- 左側：品牌毛玻璃標章 + 即時單價標籤 -->
+    <div class="pointer-events-auto flex items-center gap-2 bg-white/80 backdrop-blur-xl px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-2xl shadow-sm border border-amber-200/60">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-caramel-600 flex items-center justify-center text-white font-black text-base shadow-inner shrink-0">
+        蛋
+      </div>
+      <div class="leading-tight">
+        <div class="flex items-center gap-1.5">
+          <span class="font-black text-coffee-900 text-xs sm:text-sm tracking-wide">蛋魂手作・3D 雞蛋糕</span>
+          <span id="hud-unit-price" class="hidden sm:inline-block bg-amber-100 text-caramel-700 text-[10px] font-extrabold px-2 py-0.5 rounded-full">NT$ 65 / 5入</span>
+        </div>
+        <div class="text-[10px] text-coffee-700/80 font-medium">拖曳旋轉・點選口味即時看內餡</div>
+      </div>
+    </div>
+
+    <!-- 右側：3D 撥開快捷按鈕 + 視角重置 + 購物袋按鈕 -->
+    <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+      <!-- 撥開/合起 3D 快捷膠囊 -->
+      <button id="toggle-open-btn" type="button" class="flex items-center gap-1.5 bg-white/85 hover:bg-white backdrop-blur-xl text-coffee-900 border border-amber-200/70 font-bold text-xs px-3 py-2 rounded-2xl shadow-sm transition-all active:scale-95">
+        <svg id="toggle-icon" class="w-3.5 h-3.5 text-caramel-600 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8 7l4-4m0 0l4 4m-4-4v18" />
+        </svg>
+        <span id="toggle-open-text">撥開內餡</span>
+      </button>
+
+      <!-- 重置視角按鈕 -->
+      <button id="reset-camera-btn" type="button" title="重置 3D 視角" class="p-2 rounded-2xl bg-white/80 hover:bg-white backdrop-blur-xl text-coffee-800 border border-amber-200/60 shadow-sm transition-all active:scale-95">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+      </button>
+
+      <!-- 購物袋按鈕 -->
+      <button id="open-cart-btn" type="button" class="relative flex items-center gap-1.5 bg-coffee-800 hover:bg-coffee-900 text-cream-50 px-3 py-2 sm:px-4 rounded-2xl shadow-md transition-all active:scale-95">
+        <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+        </svg>
+        <span class="hidden sm:inline font-semibold text-xs">購物袋</span>
+        <span id="cart-badge" class="bg-caramel-600 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-full min-w-[20px] text-center">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 3. 浮動毛玻璃 <form> 點餐面板（手機：底部可展開抽屜 Bottom Sheet；桌機：右側懸浮毛玻璃卡片） -->
+  <form id="order-form"
+    class="fixed bottom-0 inset-x-0 z-20 lg:inset-auto lg:right-6 lg:bottom-6 lg:top-20 lg:w-[395px]
+           bg-white/82 backdrop-blur-xl border-t lg:border border-amber-200/75
+           rounded-t-3xl lg:rounded-3xl shadow-[0_-10px_35px_rgba(61,43,31,0.12)] lg:shadow-2xl
+           flex flex-col transition-all duration-300 select-auto">
+
+    <!-- 手機版抽屜頂部把柄與「展開客製烤度/加購」切換列 -->
+    <div id="sheet-header-bar" class="px-4 pt-2 pb-1.5 lg:px-5 lg:pt-4 lg:pb-2 flex flex-col items-center shrink-0">
+      <!-- 手機視覺拖曳把柄 -->
+      <button id="sheet-handle-btn" type="button" aria-label="展開或收合客製化選項" class="lg:hidden w-full flex flex-col items-center py-1 group">
+        <span class="w-10 h-1 rounded-full bg-coffee-700/25 group-hover:bg-caramel-600 transition-colors"></span>
+      </button>
+
+      <!-- 標題與手機展開按鈕列 -->
+      <div class="w-full flex items-center justify-between gap-2 mt-0.5">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs sm:text-sm font-black text-coffee-900">選擇口味</span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100/90 text-caramel-700">現烤 5 入</span>
+        </div>
+
+        <!-- 手機版展開/收合「烤度與加購」切換按鈕 -->
+        <button id="toggle-sheet-expand-btn" type="button" class="lg:hidden flex items-center gap-1 text-[11px] font-bold text-caramel-700 bg-amber-100/80 hover:bg-amber-200/70 px-2.5 py-1 rounded-full transition-colors">
+          <span id="sheet-expand-label">客製烤度 / 加購</span>
+          <svg id="sheet-expand-icon" class="w-3.5 h-3.5 transition-transform duration-300" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7" />
+          </svg>
+        </button>
+
+        <!-- 桌機版顯示副標 -->
+        <span class="hidden lg:inline text-[11px] text-coffee-700/75 font-medium">點選即時連動 3D 模型</span>
+      </div>
+    </div>
+
+    <!-- 中間可捲動內容區：手機預設僅顯示「橫向口味輪播列」，點擊展開後顯示烤度、加購與 FormData -->
+    <div id="sheet-body" class="px-4 lg:px-5 overflow-y-auto sheet-scroll transition-all duration-300 max-h-[60dvh] lg:max-h-none lg:flex-1 space-y-4 pb-2">
+
+      <!-- [永遠可見] 口味選擇區 (<input type="radio" name="flavor">)
+           手機版：水平滑動膠囊卡片（大拇指單手輕鬆滑選，不佔垂直高度）
+           桌機版：2 欄緊湊毛玻璃卡片網格 -->
+      <fieldset class="pt-0.5">
+        <legend class="sr-only">選擇雞蛋糕口味內餡</legend>
+        <div id="flavor-list" class="flex lg:grid lg:grid-cols-2 gap-2 overflow-x-auto no-scrollbar py-0.5 snap-x">
+          <!-- 由 JS 動態生成 6 個 <label> + <input type="radio" name="flavor"> -->
+        </div>
+      </fieldset>
+
+      <!-- [手機可展開 / 桌機常駐] 進階客製化區：烘烤焦度、加購配料與即時 FormData -->
+      <div id="advanced-options-panel" class="hidden lg:block space-y-4 pt-2 border-t border-cream-200/80">
+
+        <!-- 烘烤焦度 (<input type="radio" name="bake">) -->
+        <fieldset class="space-y-2">
+          <div class="flex items-center justify-between">
+            <legend class="text-xs font-black text-coffee-900">客製烘烤焦度</legend>
+            <span id="roast-label-badge" class="text-[11px] font-bold text-caramel-700 bg-amber-100/80 px-2 py-0.5 rounded-full">經典金黃</span>
+          </div>
+          <div id="roast-list" class="grid grid-cols-3 gap-2">
+            <!-- 由 JS 動態生成 -->
+          </div>
+        </fieldset>
+
+        <!-- 加購風味配料 (<input type="checkbox" name="addon">) -->
+        <fieldset class="space-y-2">
+          <div class="flex items-center justify-between">
+            <legend class="text-xs font-black text-coffee-900">加購風味與包裝（可複選）</legend>
+            <span class="text-[10px] text-coffee-700/75">即時計算總額</span>
+          </div>
+          <div id="topping-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+            <!-- 由 JS 動態生成 -->
+          </div>
+        </fieldset>
+
+        <!-- 即時 HTML FormData 檢視器 -->
+        <details class="group bg-cream-50/90 border border-cream-200 rounded-2xl px-3.5 py-2 text-xs" open>
+          <summary class="cursor-pointer font-semibold text-coffee-700 flex items-center justify-between select-none">
+            <span class="flex items-center gap-1.5 text-[11px]">
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span>即時 JSON 訂單陣列與表單草案</span>
+            </span>
+            <span class="text-[10px] text-caramel-600 group-open:rotate-180 transition-transform">▼</span>
+          </summary>
+          <div class="mt-2 space-y-2">
+            <div>
+              <div class="flex items-center justify-between text-[10px] font-bold text-coffee-700 mb-1">
+                <span>1. 購物袋完整訂單陣列 (orderItems Array)</span>
+                <span id="json-array-count" class="text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded">0 筆品項</span>
+              </div>
+              <pre id="cart-array-preview" class="p-2.5 rounded-xl bg-coffee-900 text-emerald-300 font-mono text-[10px] max-h-36 overflow-auto leading-relaxed"></pre>
+            </div>
+            <div>
+              <div class="text-[10px] font-bold text-coffee-700 mb-1">2. 當前表單單筆草案 (Current Form Draft)</div>
+              <pre id="formdata-preview" class="p-2.5 rounded-xl bg-coffee-900/90 text-amber-200 font-mono text-[10px] max-h-28 overflow-auto leading-relaxed"></pre>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <!-- 底部固定操作列：份數加減器 (<input type="number" name="quantity">) + 加入購物袋送出按鈕 -->
+    <div class="px-4 py-3 lg:px-5 lg:py-4 bg-white/90 border-t border-cream-200/80 rounded-b-none lg:rounded-b-3xl flex items-center gap-2.5 shrink-0">
+      <!-- 數量加減控制 -->
+      <div class="flex items-center bg-cream-100/90 border border-cream-200 rounded-2xl p-1 shrink-0">
+        <button id="qty-minus" type="button" aria-label="減少份數" class="w-8 h-9 rounded-xl flex items-center justify-center text-coffee-900 hover:bg-white font-black text-base transition-colors active:scale-90">
+          −
+        </button>
+        <input id="quantity-input" name="quantity" type="number" value="1" min="1" max="20" readonly
+          class="w-8 text-center font-black text-sm text-coffee-900 bg-transparent focus:outline-none select-none" />
+        <button id="qty-plus" type="button" aria-label="增加份數" class="w-8 h-9 rounded-xl flex items-center justify-center text-coffee-900 hover:bg-white font-black text-base transition-colors active:scale-90">
+          +
+        </button>
+      </div>
+
+      <!-- 主送出按鈕 -->
+      <button id="add-to-cart-btn" type="submit" class="flex-1 h-11 px-4 rounded-2xl bg-gradient-to-r from-caramel-600 to-amber-600 hover:from-caramel-700 hover:to-amber-700 text-white font-bold text-sm shadow-lg shadow-amber-600/25 flex items-center justify-between transition-all active:scale-[0.98]">
+        <span class="flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>加入購物袋</span>
+        </span>
+        <span id="btn-subtotal" class="bg-black/15 px-2.5 py-0.5 rounded-xl text-xs font-black">
+          NT$ 65
+        </span>
+      </button>
+    </div>
+  </form>
+
+  <!-- Toast 訊息提示框（避開底部表單高度） -->
+  <div id="toast-notification" class="fixed top-16 right-4 lg:top-auto lg:bottom-6 lg:right-[430px] z-50 transform -translate-y-8 lg:translate-y-16 opacity-0 transition-all duration-300 pointer-events-none">
+    <div class="bg-coffee-900/95 backdrop-blur-md text-cream-50 px-4 py-2.5 rounded-2xl shadow-xl flex items-center gap-2.5 border border-coffee-700">
+      <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs font-bold">✓</span>
+      <span id="toast-message" class="text-xs sm:text-sm font-medium">已加入購物袋</span>
+    </div>
+  </div>
+
+  <!-- 購物車側邊抽屜 (Cart Drawer) -->
+  <div id="cart-drawer-backdrop" class="fixed inset-0 bg-coffee-900/40 backdrop-blur-xs z-40 hidden opacity-0 transition-opacity duration-300"></div>
+  <aside id="cart-drawer" class="fixed top-0 right-0 bottom-0 w-full max-w-md bg-cream-50 z-50 shadow-2xl transform translate-x-full transition-transform duration-300 flex flex-col">
+    <!-- 抽屜標頭 -->
+    <div class="px-6 py-5 bg-white border-b border-cream-200 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <h2 class="text-lg font-black text-coffee-900">我的點餐購物袋</h2>
+        <span id="drawer-count-badge" class="bg-amber-100 text-caramel-700 text-xs font-bold px-2.5 py-0.5 rounded-full">0 份</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="clear-cart-btn" type="button" class="hidden text-xs font-bold text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-xl transition-colors">
+          清空全部
+        </button>
+        <button id="close-cart-btn" type="button" class="p-2 rounded-xl hover:bg-cream-100 text-coffee-700 transition-colors">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 購物車商品清單 -->
+    <div id="cart-items-container" class="flex-1 overflow-y-auto p-6 space-y-4">
+      <div id="empty-cart-state" class="h-full flex flex-col items-center justify-center text-center py-12 space-y-3">
+        <div class="w-16 h-16 rounded-3xl bg-cream-200/70 flex items-center justify-center text-coffee-700/60">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+          </svg>
+        </div>
+        <p class="font-bold text-coffee-800">購物袋目前是空的</p>
+        <p class="text-xs text-coffee-700/75 max-w-[220px]">先在 3D 畫面挑選喜歡的雞蛋糕口味與內餡，加入購物袋吧！</p>
+      </div>
+    </div>
+
+    <!-- 抽屜底部小計與前往結帳 -->
+    <div id="cart-footer" class="hidden p-6 bg-white border-t border-cream-200 space-y-4">
+      <div class="space-y-1.5 text-sm">
+        <div class="flex justify-between text-coffee-700">
+          <span>餐點小計</span>
+          <span id="cart-subtotal-text" class="font-semibold">NT$ 0</span>
+        </div>
+        <div class="flex justify-between text-coffee-700">
+          <span>現烤保溫包裝</span>
+          <span class="text-emerald-600 font-semibold">免費附贈</span>
+        </div>
+        <div class="pt-2 border-t border-cream-200 flex justify-between items-baseline">
+          <span class="font-bold text-coffee-900">應付總金額</span>
+          <span id="cart-total-text" class="text-xl font-black text-caramel-700">NT$ 0</span>
+        </div>
+      </div>
+      <button id="proceed-checkout-btn" type="button" class="w-full py-3.5 rounded-2xl bg-coffee-800 hover:bg-coffee-900 text-cream-50 font-bold text-sm shadow-lg transition-all active:scale-[0.98]">
+        前往填寫取餐與結帳資訊
+      </button>
+    </div>
+  </aside>
+
+  <!-- 模擬結帳與訂單確認彈窗 (Checkout Modal) -->
+  <div id="checkout-modal" class="fixed inset-0 bg-coffee-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-cream-200 overflow-hidden">
+      <!-- 結帳表單狀態 -->
+      <form id="checkout-form" class="p-6 space-y-5">
+        <div class="flex items-center justify-between border-b border-cream-200 pb-4">
+          <h3 class="text-lg font-black text-coffee-900">確認現烤出爐訂單</h3>
+          <button id="close-checkout-modal-btn" type="button" class="p-1.5 rounded-xl hover:bg-cream-100 text-coffee-700">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="space-y-4 text-sm">
+          <div>
+            <label class="block font-bold text-coffee-900 mb-1.5">取餐方式</label>
+            <div class="grid grid-cols-2 gap-2.5">
+              <label class="cursor-pointer">
+                <input type="radio" name="delivery" value="pickup" checked class="peer sr-only" />
+                <div class="p-3 rounded-2xl border-2 border-cream-200 peer-checked:border-caramel-600 peer-checked:bg-amber-50/70 text-center font-bold text-coffee-900 transition-all">
+                  🏪 門市自取（免運）
+                </div>
+              </label>
+              <label class="cursor-pointer">
+                <input type="radio" name="delivery" value="delivery" class="peer sr-only" />
+                <div class="p-3 rounded-2xl border-2 border-cream-200 peer-checked:border-caramel-600 peer-checked:bg-amber-50/70 text-center font-bold text-coffee-900 transition-all">
+                  🛵 職人保溫外送
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <label class="block font-bold text-coffee-900 mb-1.5">聯絡人姓名 / 稱呼</label>
+            <input type="text" required placeholder="例如：陳小姐" class="w-full px-4 py-2.5 rounded-xl border border-cream-200 bg-cream-50/50 focus:outline-none focus:border-caramel-600" />
+          </div>
+
+          <div>
+            <label class="block font-bold text-coffee-900 mb-1.5">付款方式</label>
+            <select name="payment" class="w-full px-4 py-2.5 rounded-xl border border-cream-200 bg-cream-50/50 focus:outline-none focus:border-caramel-600 font-medium text-coffee-900">
+              <option value="LINE Pay">LINE Pay 快速付款</option>
+              <option value="Apple Pay / 信用卡">Apple Pay / 信用卡</option>
+              <option value="取餐現金付款">取餐現金付款</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-cream-200 flex items-center justify-between">
+          <div>
+            <div class="text-xs text-coffee-700">訂單總金額</div>
+            <div id="modal-total-amount" class="text-xl font-black text-caramel-700">NT$ 0</div>
+          </div>
+          <button type="submit" class="px-6 py-3 rounded-2xl bg-gradient-to-r from-caramel-600 to-amber-600 hover:from-caramel-700 hover:to-amber-700 text-white font-bold text-sm shadow-lg transition-all active:scale-95">
+            送出並開始烘烤
+          </button>
+        </div>
+      </form>
+
+      <!-- 訂單完成確認畫面 -->
+      <div id="order-success-view" class="hidden p-8 text-center space-y-4">
+        <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto text-3xl font-black">
+          ✓
+        </div>
+        <div class="space-y-1">
+          <h3 class="text-xl font-black text-coffee-900">職人已收到訂單，開始預熱烤盤！</h3>
+          <p class="text-xs text-coffee-700">現點現烤約需 8–12 分鐘，出爐後將立即通知您。</p>
+        </div>
+        <div class="bg-cream-50 border border-cream-200 rounded-2xl p-4 text-left space-y-2 text-xs">
+          <div class="flex justify-between">
+            <span class="text-coffee-700">取餐編號</span>
+            <span id="order-number-display" class="font-black text-coffee-900">#EC-88421</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-coffee-700">取餐方式</span>
+            <span id="order-delivery-display" class="font-bold text-coffee-900">門市自取</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-coffee-700">付款狀態</span>
+            <span id="order-payment-display" class="font-bold text-emerald-700">已確認</span>
+          </div>
+        </div>
+        <button id="finish-order-btn" type="button" class="w-full py-3 rounded-2xl bg-coffee-800 hover:bg-coffee-900 text-cream-50 font-bold text-sm transition-colors">
+          完成並返回 3D 展示
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 核心 Three.js 3D 建模（六款專屬流動內餡結構 + 加購實體化 + 烘焙工作室環境光）與語意化 Form 表單互動邏輯 -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // ==========================================
+    // 1. 產品資料定義（六種口味、烤度與加購配料）
+    // ==========================================
+    const FLAVORS = [
+      {
+        id: 'original',
+        shortName: '經典原味',
+        name: '經典原味',
+        subtitle: '無夾心・展現蓬鬆金黃蜂巢海綿氣孔與暖蒸氣光澤',
+        price: 50,
+        badge: '人氣招牌',
+        hasFilling: false,
+        dotColor: '#F59E0B'
+      },
+      {
+        id: 'custard',
+        shortName: '卡士達',
+        name: '濃郁卡士達',
+        subtitle: '香草籽厚實奶黃流心池＋動態緩流波紋與邊緣欲滴水滴',
+        price: 65,
+        badge: '主廚推薦',
+        hasFilling: true,
+        dotColor: '#FACC15'
+      },
+      {
+        id: 'mochi',
+        shortName: '黑糖麻糬',
+        name: '黑糖麻糬',
+        subtitle: '琥珀半透明 Q 彈麻糬＋黑糖蜜光澤五股動態垂直牽絲',
+        price: 70,
+        badge: '動態牽絲',
+        hasFilling: true,
+        dotColor: '#92400E'
+      },
+      {
+        id: 'matcha',
+        shortName: '抹茶紅豆',
+        name: '宇治抹茶紅豆',
+        subtitle: '絲絨濃抹流心波浪＋立體蜜漬萬丹紅豆顆粒半沉鑲嵌',
+        price: 75,
+        badge: '茶香大人味',
+        hasFilling: true,
+        dotColor: '#4D7C0F'
+      },
+      {
+        id: 'cheese',
+        shortName: '雙重起司',
+        name: '雙重牽絲起司',
+        subtitle: '切達與莫札瑞拉雙重熔岩＋七股拉絲張力震顫與溢流',
+        price: 75,
+        badge: '鹹甜爆漿',
+        hasFilling: true,
+        dotColor: '#F97316'
+      },
+      {
+        id: 'chocolate',
+        shortName: '苦甜可可',
+        name: '比利時苦甜可可',
+        subtitle: '70% 熔岩黑巧甘納許緩慢湧動＋可可粉生巧克力方磚',
+        price: 75,
+        badge: '濃醇可可',
+        hasFilling: true,
+        dotColor: '#3E1F14'
+      }
+    ];
+
+    const ROAST_LEVELS = [
+      {
+        id: 'light',
+        name: '微金黃',
+        desc: '鬆軟綿密',
+        topColor: '#F6C96B',
+        midColor: '#E5A336',
+        edgeColor: '#B86B14',
+        flangeColor: '#C97A1E',
+        swatch: '#F6C96B'
+      },
+      {
+        id: 'classic',
+        name: '經典金黃',
+        desc: '外酥內軟',
+        topColor: '#E69D2E',
+        midColor: '#C86D14',
+        edgeColor: '#7C3608',
+        flangeColor: '#8F3F09',
+        swatch: '#D97706'
+      },
+      {
+        id: 'crispy',
+        name: '焦香脆皮',
+        desc: '濃厚焦糖香',
+        topColor: '#C67318',
+        midColor: '#96430A',
+        edgeColor: '#4A1D04',
+        flangeColor: '#592305',
+        swatch: '#7C3608'
+      }
+    ];
+
+    const TOPPINGS = [
+      { id: 'condensed_milk', name: '手煮煉乳淋醬', price: 10 },
+      { id: 'sea_salt', name: '法國海鹽脆片', price: 5 },
+      { id: 'kraft_box', name: '手提牛皮紙禮盒', price: 15 }
+    ];
+
+    // ==========================================
+    // 2. 應用程式狀態管理（預設回到經典原味，支援多品項購物車陣列）
+    // ==========================================
+    const state = {
+      selectedFlavorId: 'original',
+      selectedRoastId: 'classic',
+      selectedToppings: [],
+      quantity: 1,
+      isOpen: false,
+      isSheetExpanded: false,
+      cart: []
+    };
+
+    // ==========================================
+    // 3. 程式化生成 1024px 高精細烘焙紋理（烤色漸層 + 多層次氣孔凹凸 + 粗糙度 + 海綿切面）
+    // ==========================================
+    function createCakeTextures(roastConfig) {
+      const size = 1024;
+
+      // (A) 外皮基礎烤色貼圖（梅納反應焦糖漸層 + 細微烘焙斑點）
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = size;
+      colorCanvas.height = size;
+      const ctx = colorCanvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 0, size);
+      grad.addColorStop(0.0, roastConfig.edgeColor);
+      grad.addColorStop(0.18, roastConfig.topColor);
+      grad.addColorStop(0.5, roastConfig.midColor);
+      grad.addColorStop(0.82, roastConfig.topColor);
+      grad.addColorStop(1.0, roastConfig.edgeColor);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      // 多尺度烘焙氣泡色斑
+      for (let i = 0; i < 12000; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = Math.pow(Math.random(), 2.2) * 3.8 + 0.4;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = Math.random() > 0.42
+          ? 'rgba(62, 22, 4, 0.16)'
+          : 'rgba(255, 238, 196, 0.12)';
+        ctx.fill();
+      }
+
+      const colorTexture = new THREE.CanvasTexture(colorCanvas);
+      colorTexture.colorSpace = THREE.SRGBColorSpace;
+      colorTexture.wrapS = THREE.RepeatWrapping;
+      colorTexture.wrapT = THREE.RepeatWrapping;
+
+      // (B) 多尺度氣孔凹凸貼圖 (Bump Map) + 粗糙度貼圖 (Roughness Map)
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size;
+      bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext('2d');
+      bCtx.fillStyle = '#848484';
+      bCtx.fillRect(0, 0, size, size);
+
+      const roughCanvas = document.createElement('canvas');
+      roughCanvas.width = size;
+      roughCanvas.height = size;
+      const rCtx = roughCanvas.getContext('2d');
+      rCtx.fillStyle = '#B8B8B8'; // 基底酥皮霧面微光澤
+      rCtx.fillRect(0, 0, size, size);
+
+      for (let i = 0; i < 18000; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = Math.pow(Math.random(), 2.4) * 4.5 + 0.5;
+        const isPore = Math.random() > 0.22;
+
+        bCtx.beginPath();
+        bCtx.arc(x, y, r, 0, Math.PI * 2);
+        const shade = isPore ? 22 + Math.random() * 48 : 165 + Math.random() * 55;
+        bCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+        bCtx.fill();
+
+        // 氣孔內部更吸光（粗糙），平滑烤面帶奶油微光（較低粗糙度）
+        rCtx.beginPath();
+        rCtx.arc(x, y, r, 0, Math.PI * 2);
+        const rShade = isPore ? 225 : 145;
+        rCtx.fillStyle = `rgb(${rShade},${rShade},${rShade})`;
+        rCtx.fill();
+      }
+
+      const bumpTexture = new THREE.CanvasTexture(bumpCanvas);
+      bumpTexture.wrapS = THREE.RepeatWrapping;
+      bumpTexture.wrapT = THREE.RepeatWrapping;
+
+      const roughnessTexture = new THREE.CanvasTexture(roughCanvas);
+      roughnessTexture.wrapS = THREE.RepeatWrapping;
+      roughnessTexture.wrapT = THREE.RepeatWrapping;
+
+      // (C) 內部蜂巢海綿組織貼圖（用於上下外殼內裡切面）
+      const spongeCanvas = document.createElement('canvas');
+      spongeCanvas.width = size;
+      spongeCanvas.height = size;
+      const sCtx = spongeCanvas.getContext('2d');
+      sCtx.fillStyle = '#FCE39C';
+      sCtx.fillRect(0, 0, size, size);
+
+      const spongeBumpCanvas = document.createElement('canvas');
+      spongeBumpCanvas.width = size;
+      spongeBumpCanvas.height = size;
+      const sbCtx = spongeBumpCanvas.getContext('2d');
+      sbCtx.fillStyle = '#909090';
+      sbCtx.fillRect(0, 0, size, size);
+
+      for (let i = 0; i < 9500; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = Math.pow(Math.random(), 1.8) * 6.5 + 0.9;
+
+        sCtx.beginPath();
+        sCtx.arc(x, y, r, 0, Math.PI * 2);
+        sCtx.fillStyle = Math.random() > 0.32
+          ? 'rgba(204, 130, 32, 0.34)'
+          : 'rgba(255, 250, 232, 0.55)';
+        sCtx.fill();
+
+        sbCtx.beginPath();
+        sbCtx.arc(x, y, r, 0, Math.PI * 2);
+        sbCtx.fillStyle = 'rgb(28, 28, 28)';
+        sbCtx.fill();
+      }
+
+      const spongeTexture = new THREE.CanvasTexture(spongeCanvas);
+      spongeTexture.colorSpace = THREE.SRGBColorSpace;
+      const spongeBumpTexture = new THREE.CanvasTexture(spongeBumpCanvas);
+
+      return { colorTexture, bumpTexture, roughnessTexture, spongeTexture, spongeBumpTexture };
+    }
+
+    // 生成牛皮紙禮盒纖維貼圖 + 流動內餡微波紋法線/粗糙貼圖
+    function createKraftAndLiquidTextures() {
+      // 1. 牛皮紙盒纖維紋理
+      const kCanvas = document.createElement('canvas');
+      kCanvas.width = 512;
+      kCanvas.height = 512;
+      const kCtx = kCanvas.getContext('2d');
+      kCtx.fillStyle = '#C59B6D';
+      kCtx.fillRect(0, 0, 512, 512);
+
+      for (let i = 0; i < 9000; i++) {
+        const x = Math.random() * 512;
+        const y = Math.random() * 512;
+        kCtx.fillStyle = Math.random() > 0.5 ? 'rgba(92, 58, 33, 0.12)' : 'rgba(245, 224, 194, 0.14)';
+        kCtx.fillRect(x, y, Math.random() * 5 + 1, 1.2);
+      }
+      const kraftTexture = new THREE.CanvasTexture(kCanvas);
+      kraftTexture.colorSpace = THREE.SRGBColorSpace;
+      kraftTexture.wrapS = THREE.RepeatWrapping;
+      kraftTexture.wrapT = THREE.RepeatWrapping;
+
+      // 2. 卡士達香草籽＋奶黃流心紋理
+      const cCanvas = document.createElement('canvas');
+      cCanvas.width = 512;
+      cCanvas.height = 512;
+      const cCtx = cCanvas.getContext('2d');
+      const cGrad = cCtx.createRadialGradient(256, 256, 20, 256, 256, 256);
+      cGrad.addColorStop(0, '#FDE047');
+      cGrad.addColorStop(0.65, '#FACC15');
+      cGrad.addColorStop(1, '#EAB308');
+      cCtx.fillStyle = cGrad;
+      cCtx.fillRect(0, 0, 512, 512);
+
+      // 細小香草籽黑點
+      for (let i = 0; i < 420; i++) {
+        cCtx.fillStyle = 'rgba(66, 32, 6, 0.65)';
+        cCtx.beginPath();
+        cCtx.arc(Math.random() * 512, Math.random() * 512, Math.random() * 1.3 + 0.5, 0, Math.PI * 2);
+        cCtx.fill();
+      }
+      const custardTexture = new THREE.CanvasTexture(cCanvas);
+      custardTexture.colorSpace = THREE.SRGBColorSpace;
+
+      // 3. 流動內餡絲滑波紋凹凸貼圖（會在 animate 中滾動 UV 產生動態流動反光）
+      const waveCanvas = document.createElement('canvas');
+      waveCanvas.width = 256;
+      waveCanvas.height = 256;
+      const wCtx = waveCanvas.getContext('2d');
+      for (let y = 0; y < 256; y++) {
+        for (let x = 0; x < 256; x++) {
+          const v = Math.sin((x / 256) * Math.PI * 6 + Math.sin((y / 256) * Math.PI * 4)) * 0.5 + 0.5;
+          const shade = Math.floor(105 + v * 46);
+          wCtx.fillStyle = `rgb(${shade},${shade},${shade})`;
+          wCtx.fillRect(x, y, 1, 1);
+        }
+      }
+      const liquidWaveBump = new THREE.CanvasTexture(waveCanvas);
+      liquidWaveBump.wrapS = THREE.RepeatWrapping;
+      liquidWaveBump.wrapT = THREE.RepeatWrapping;
+
+      return { kraftTexture, custardTexture, liquidWaveBump };
+    }
+
+    // ==========================================
+    // 4. 初始化 Three.js 3D 場景與烘焙工作室 HDRI 環境光
+    // ==========================================
+    const container = document.getElementById('three-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(
+      35,
+      container.clientWidth / container.clientHeight,
+      0.1,
+      100
+    );
+    const defaultCameraPos = new THREE.Vector3(0, 2.45, 5.35);
+    camera.position.copy(defaultCameraPos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    container.appendChild(renderer.domElement);
+
+    // 加入 PMREM 環境貼圖，讓卡士達、起司、可可、煉乳呈現真實柔光箱高光反射
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTexture;
+    scene.environmentIntensity = 0.55;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 2.8;
+    controls.maxDistance = 9.0;
+    controls.maxPolarAngle = Math.PI * 0.85;
+
+    function getResponsiveTarget() {
+      const isDesktop = window.innerWidth >= 1024;
+      if (isDesktop) {
+        return new THREE.Vector3(0.62, 0.02, 0);
+      }
+      return new THREE.Vector3(0, state.isSheetExpanded ? -0.68 : -0.42, 0);
+    }
+    const currentLookTarget = getResponsiveTarget();
+    controls.target.copy(currentLookTarget);
+
+    // 食物攝影級三點暖光
+    const ambientLight = new THREE.HemisphereLight('#FFFBF2', '#D4B288', 0.95);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight('#FFF3DC', 1.85);
+    keyLight.position.set(4, 6.2, 4.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight('#FFE4B5', 0.65);
+    fillLight.position.set(-4.5, 2.2, 3);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight('#FFD180', 1.05);
+    rimLight.position.set(0, 4.2, -5);
+    scene.add(rimLight);
+
+    // 底部柔和接觸陰影
+    const shadowGeo = new THREE.PlaneGeometry(8, 8);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.14 });
+    const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = -1.28;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
+
+    // 雞蛋糕主群組
+    const eggCakeGroup = new THREE.Group();
+    eggCakeGroup.position.y = 0.06;
+    scene.add(eggCakeGroup);
+
+    const scaleX = 1.48;
+    const scaleY = 0.86;
+    const scaleZ = 1.06;
+
+    function deformToEggShape(geometry) {
+      const pos = geometry.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const taper = 1.0 - 0.14 * (v.x / 1.0);
+        v.x *= scaleX;
+        v.y *= scaleY * taper;
+        v.z *= scaleZ * taper;
+        const organic = Math.sin(v.x * 5.0) * Math.cos(v.z * 5.0) * 0.012;
+        v.y += organic;
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      geometry.computeVertexNormals();
+    }
+
+    const initialRoast = ROAST_LEVELS.find(r => r.id === state.selectedRoastId);
+    let currentTextures = createCakeTextures(initialRoast);
+    const extraTextures = createKraftAndLiquidTextures();
+
+    // 採用 MeshPhysicalMaterial 搭配微絨毛光澤（sheen）模擬剛出爐麵粉奶油表皮
+    const crustMaterial = new THREE.MeshPhysicalMaterial({
+      map: currentTextures.colorTexture,
+      bumpMap: currentTextures.bumpTexture,
+      bumpScale: 0.026,
+      roughnessMap: currentTextures.roughnessTexture,
+      roughness: 0.78,
+      metalness: 0.01,
+      sheen: 0.35,
+      sheenRoughness: 0.65,
+      sheenColor: new THREE.Color('#FFD98E'),
+    });
+
+    const flangeMaterial = new THREE.MeshPhysicalMaterial({
+      color: initialRoast.flangeColor,
+      bumpMap: currentTextures.bumpTexture,
+      bumpScale: 0.022,
+      roughness: 0.56,
+      metalness: 0.02,
+      sheen: 0.25,
+      sheenColor: new THREE.Color('#F59E0B'),
+    });
+
+    const innerSpongeMat = new THREE.MeshStandardMaterial({
+      map: currentTextures.spongeTexture,
+      bumpMap: currentTextures.spongeBumpTexture,
+      bumpScale: 0.055,
+      roughness: 0.9,
+    });
+
+    // --- 上半部外殼 (Top Crust + 內部海綿切面) ---
+    const topGroup = new THREE.Group();
+    eggCakeGroup.add(topGroup);
+
+    const topGeo = new THREE.SphereGeometry(1, 64, 40, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    deformToEggShape(topGeo);
+    const topMesh = new THREE.Mesh(topGeo, crustMaterial);
+    topMesh.castShadow = true;
+    topMesh.receiveShadow = true;
+    topGroup.add(topMesh);
+
+    const topCapGeo = new THREE.CircleGeometry(0.985, 64);
+    topCapGeo.rotateX(Math.PI / 2);
+    deformToEggShape(topCapGeo);
+    const topCapMesh = new THREE.Mesh(topCapGeo, innerSpongeMat);
+    topGroup.add(topCapMesh);
+
+    // 模具接合蕾絲脆皮溢邊
+    const flangePoints = [];
+    const flangeSegments = 108;
+    for (let i = 0; i <= flangeSegments; i++) {
+      const theta = (i / flangeSegments) * Math.PI * 2;
+      const rawX = Math.cos(theta);
+      const rawZ = Math.sin(theta);
+      const taper = 1.0 - 0.14 * rawX;
+      const wave = 1.045 + Math.sin(theta * 9) * 0.026 + Math.cos(theta * 17) * 0.016;
+      flangePoints.push(new THREE.Vector3(
+        rawX * scaleX * wave,
+        0.01,
+        rawZ * scaleZ * taper * wave
+      ));
+    }
+    const flangeCurve = new THREE.CatmullRomCurve3(flangePoints, true);
+    const flangeGeo = new THREE.TubeGeometry(flangeCurve, 128, 0.046, 12, true);
+    flangeGeo.scale(1, 0.45, 1);
+    const flangeMesh = new THREE.Mesh(flangeGeo, flangeMaterial);
+    flangeMesh.castShadow = true;
+    topGroup.add(flangeMesh);
+
+    // --- 下半部外殼 (Bottom Crust + 內部海綿切面) ---
+    const bottomGroup = new THREE.Group();
+    eggCakeGroup.add(bottomGroup);
+
+    const bottomGeo = new THREE.SphereGeometry(1, 64, 40, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
+    deformToEggShape(bottomGeo);
+    const bottomMesh = new THREE.Mesh(bottomGeo, crustMaterial);
+    bottomMesh.castShadow = true;
+    bottomMesh.receiveShadow = true;
+    bottomGroup.add(bottomMesh);
+
+    const bottomCapGeo = new THREE.CircleGeometry(0.985, 64);
+    bottomCapGeo.rotateX(-Math.PI / 2);
+    deformToEggShape(bottomCapGeo);
+    const bottomCapMesh = new THREE.Mesh(bottomCapGeo, innerSpongeMat);
+    bottomGroup.add(bottomCapMesh);
+
+    // ==========================================
+    // 5. 加購配料與包裝 3D 實體化群組（煉乳淋醬、海鹽脆片、牛皮紙禮盒）
+    // ==========================================
+    const addons3D = {
+      condensed_milk: new THREE.Group(),
+      sea_salt: new THREE.Group(),
+      kraft_box: new THREE.Group(),
+    };
+
+    // (A) 手煮煉乳淋醬：貼合上半部外殼曲面的 Z 字形亮面乳白絲帶 + 邊緣垂滴
+    const condensedMat = new THREE.MeshPhysicalMaterial({
+      color: '#FFFBEB',
+      emissive: '#FEF3C7',
+      emissiveIntensity: 0.08,
+      roughness: 0.08,
+      metalness: 0.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+    });
+
+    const drizzleCurvePts = [];
+    const drizzleSteps = 90;
+    for (let i = 0; i <= drizzleSteps; i++) {
+      const t = i / drizzleSteps; // 0 -> 1
+      const u = (t - 0.5) * 1.48; // 沿 X 軸橫跨雞蛋糕頂部
+      const w = Math.sin(t * Math.PI * 7.5) * 0.58; // Z 字形來回淋醬軌跡
+      const taper = 1.0 - 0.14 * (u / scaleX);
+      const nx = u / scaleX;
+      const nz = w / (scaleZ * taper);
+      const rSq = Math.min(0.94, nx * nx + nz * nz);
+      const domeY = Math.sqrt(Math.max(0.02, 1 - rSq)) * scaleY * taper + 0.022;
+      drizzleCurvePts.push(new THREE.Vector3(u, domeY, w));
+    }
+    const drizzleCurve = new THREE.CatmullRomCurve3(drizzleCurvePts);
+    const drizzleTubeGeo = new THREE.TubeGeometry(drizzleCurve, 120, 0.036, 12, false);
+    drizzleTubeGeo.scale(1, 0.55, 1); // 淋醬略扁平貼合曲面
+    const drizzleMesh = new THREE.Mesh(drizzleTubeGeo, condensedMat);
+    drizzleMesh.castShadow = true;
+    addons3D.condensed_milk.add(drizzleMesh);
+
+    // 兩側垂落的煉乳小水滴
+    [
+      { x: 0.42, z: 0.88 },
+      { x: -0.32, z: -0.92 },
+    ].forEach((p) => {
+      const dropGeo = new THREE.SphereGeometry(0.048, 16, 16);
+      dropGeo.scale(0.85, 1.45, 0.85);
+      const drop = new THREE.Mesh(dropGeo, condensedMat);
+      drop.position.set(p.x, 0.04, p.z);
+      addons3D.condensed_milk.add(drop);
+    });
+    addons3D.condensed_milk.visible = false;
+    topGroup.add(addons3D.condensed_milk); // 隨上半部外殼一起抬起
+
+    // (B) 法國海鹽脆片：42 顆半透明晶體薄片散落在金黃頂部外殼上
+    const seaSaltMat = new THREE.MeshPhysicalMaterial({
+      color: '#FFFFFF',
+      roughness: 0.14,
+      metalness: 0.05,
+      transmission: 0.55,
+      thickness: 0.15,
+      ior: 1.54,
+      clearcoat: 1.0,
+    });
+    const flakeGeo = new THREE.OctahedronGeometry(0.036, 0);
+    flakeGeo.scale(1.25, 0.42, 1.1); // 扁平金字塔型馬爾頓海鹽晶體
+
+    for (let i = 0; i < 42; i++) {
+      const angle = i * 2.39996; // 黃金角均勻分布
+      const rad = 0.12 + Math.sqrt(i / 42) * 0.68;
+      const sx = Math.cos(angle) * rad * scaleX;
+      const sz = Math.sin(angle) * rad * scaleZ * 0.88;
+      const taper = 1.0 - 0.14 * (sx / scaleX);
+      const nx = sx / scaleX;
+      const nz = sz / (scaleZ * taper);
+      const rSq = Math.min(0.95, nx * nx + nz * nz);
+      const sy = Math.sqrt(Math.max(0.02, 1 - rSq)) * scaleY * taper + 0.015;
+
+      const flake = new THREE.Mesh(flakeGeo, seaSaltMat);
+      flake.position.set(sx, sy, sz);
+      flake.rotation.set(
+        (Math.random() - 0.5) * 0.6,
+        Math.random() * Math.PI * 2,
+        (Math.random() - 0.5) * 0.6
+      );
+      const sScale = 0.75 + Math.random() * 0.65;
+      flake.scale.set(sScale, sScale, sScale);
+      addons3D.sea_salt.add(flake);
+    }
+    addons3D.sea_salt.visible = false;
+    topGroup.add(addons3D.sea_salt); // 隨上半部外殼一起抬起
+
+    // (C) 手提牛皮紙禮盒：位於雞蛋糕正下方的敞開式烘焙牛皮紙盒與防油襯紙
+    const kraftMat = new THREE.MeshStandardMaterial({
+      map: extraTextures.kraftTexture,
+      roughness: 0.88,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    });
+    const linerMat = new THREE.MeshStandardMaterial({
+      color: '#FFFDF7',
+      roughness: 0.72,
+      side: THREE.DoubleSide,
+    });
+
+    const boxW = 3.7;
+    const boxD = 2.65;
+    const wallH = 0.68;
+    const baseY = -1.24;
+
+    // 盒底
+    const boxBase = new THREE.Mesh(new THREE.BoxGeometry(boxW, 0.06, boxD), kraftMat);
+    boxBase.position.set(0, baseY, 0);
+    boxBase.receiveShadow = true;
+    addons3D.kraft_box.add(boxBase);
+
+    // 盒內白色烘焙防油墊紙
+    const boxLiner = new THREE.Mesh(new THREE.PlaneGeometry(boxW - 0.14, boxD - 0.14), linerMat);
+    boxLiner.rotation.x = -Math.PI / 2;
+    boxLiner.position.set(0, baseY + 0.035, 0);
+    boxLiner.receiveShadow = true;
+    addons3D.kraft_box.add(boxLiner);
+
+    // 四面微向外張開的禮盒側壁與外翻折耳
+    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(boxW, wallH, 0.05), kraftMat);
+    frontWall.position.set(0, baseY + wallH * 0.48, boxD * 0.5 + 0.05);
+    frontWall.rotation.x = 0.14;
+    frontWall.castShadow = true;
+    addons3D.kraft_box.add(frontWall);
+
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(boxW, wallH * 1.15, 0.05), kraftMat);
+    backWall.position.set(0, baseY + wallH * 0.55, -boxD * 0.5 - 0.05);
+    backWall.rotation.x = -0.14;
+    backWall.castShadow = true;
+    addons3D.kraft_box.add(backWall);
+
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, wallH, boxD), kraftMat);
+    leftWall.position.set(-boxW * 0.5 - 0.05, baseY + wallH * 0.48, 0);
+    leftWall.rotation.z = 0.14;
+    addons3D.kraft_box.add(leftWall);
+
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.05, wallH, boxD), kraftMat);
+    rightWall.position.set(boxW * 0.5 + 0.05, baseY + wallH * 0.48, 0);
+    rightWall.rotation.z = -0.14;
+    addons3D.kraft_box.add(rightWall);
+
+    // 禮盒正面品牌腰封貼紙
+    const labelRibbon = new THREE.Mesh(
+      new THREE.BoxGeometry(0.85, 0.42, 0.06),
+      new THREE.MeshStandardMaterial({ color: '#3D2B1F', roughness: 0.6 })
+    );
+    labelRibbon.position.set(0, baseY + wallH * 0.48, boxD * 0.5 + 0.06);
+    labelRibbon.rotation.x = 0.14;
+    addons3D.kraft_box.add(labelRibbon);
+
+    addons3D.kraft_box.visible = false;
+    scene.add(addons3D.kraft_box);
+
+    // ==========================================
+    // 6. 六種口味專屬「動態流動與牽絲擬真內餡」建立
+    // ==========================================
+    const fillingContainer = new THREE.Group();
+    eggCakeGroup.add(fillingContainer);
+
+    const flavorMeshes = {};
+    const stretchBridges = []; // 動態垂直拉伸牽絲柱
+    const animatedLiquidMeshes = []; // 具備動態頂點流動波紋的流心網格
+    const drippingDrops = []; // 會隨時間緩慢向下延伸滴落的流心水滴
+
+    // 儲存幾何體原始頂點以執行即時流動波紋變形
+    function prepareLiquidGeometry(geo, ampX, ampZ, freq) {
+      const pos = geo.attributes.position;
+      const orig = new Float32Array(pos.array.length);
+      orig.set(pos.array);
+      geo.userData.origPositions = orig;
+      geo.userData.waveConfig = { ampX, ampZ, freq };
+    }
+
+    // --- [1] 經典原味：黃金蜂巢海綿橫切面 ---
+    const originalGroup = new THREE.Group();
+    const spongeCoreGeo = new THREE.SphereGeometry(0.76, 40, 24);
+    deformToEggShape(spongeCoreGeo);
+    spongeCoreGeo.scale(0.95, 0.13, 0.95);
+    const spongeCoreMesh = new THREE.Mesh(spongeCoreGeo, innerSpongeMat);
+    originalGroup.add(spongeCoreMesh);
+    flavorMeshes.original = originalGroup;
+    fillingContainer.add(originalGroup);
+
+    // --- [2] 濃郁卡士達：香草籽厚實奶黃流心池 + 動態流動波紋 + 3 顆拉長滴落水滴 ---
+    const custardGroup = new THREE.Group();
+    const custardMat = new THREE.MeshPhysicalMaterial({
+      map: extraTextures.custardTexture,
+      bumpMap: extraTextures.liquidWaveBump,
+      bumpScale: 0.015,
+      emissive: '#B45309',
+      emissiveIntensity: 0.12,
+      roughness: 0.12,
+      metalness: 0.0,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.06,
+      sheen: 0.3,
+      sheenColor: new THREE.Color('#FEF08A'),
+    });
+
+    const custardCoreGeo = new THREE.SphereGeometry(0.86, 56, 36);
+    deformToEggShape(custardCoreGeo);
+    custardCoreGeo.scale(1.01, 0.44, 1.01);
+    prepareLiquidGeometry(custardCoreGeo, 0.024, 0.024, 4.5);
+    const custardCore = new THREE.Mesh(custardCoreGeo, custardMat);
+    custardCore.castShadow = true;
+    custardGroup.add(custardCore);
+    animatedLiquidMeshes.push(custardCore);
+
+    // 3 顆隨時間緩慢拉伸欲滴的卡士達濃稠水滴
+    const dripConfigs = [
+      { x: 0.24, y: -0.14, z: 0.91, scale: 1.05, phase: 0.0 },
+      { x: -0.38, y: -0.13, z: 0.88, scale: 0.88, phase: 2.1 },
+      { x: 0.06, y: -0.14, z: -0.92, scale: 0.95, phase: 4.2 },
+    ];
+    dripConfigs.forEach((dp) => {
+      const dripGeo = new THREE.SphereGeometry(0.115 * dp.scale, 24, 24);
+      const pos = dripGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        if (y > 0) {
+          pos.setX(i, pos.getX(i) * (1 - y * 3.1));
+          pos.setZ(i, pos.getZ(i) * (1 - y * 3.1));
+          pos.setY(i, y * 2.1);
+        }
+      }
+      dripGeo.computeVertexNormals();
+      const dripMesh = new THREE.Mesh(dripGeo, custardMat);
+      dripMesh.position.set(dp.x, dp.y, dp.z);
+      custardGroup.add(dripMesh);
+      drippingDrops.push({ mesh: dripMesh, baseY: dp.y, phase: dp.phase });
+    });
+    flavorMeshes.custard = custardGroup;
+    fillingContainer.add(custardGroup);
+
+    // --- [3] 黑糖麻糬：琥珀半透明麻糬 + 黑糖蜜光澤 5 股動態垂直牽絲 ---
+    const mochiGroup = new THREE.Group();
+    const mochiMat = new THREE.MeshPhysicalMaterial({
+      color: '#92400E',
+      emissive: '#451A03',
+      emissiveIntensity: 0.18,
+      bumpMap: extraTextures.liquidWaveBump,
+      bumpScale: 0.008,
+      roughness: 0.09,
+      metalness: 0.0,
+      transmission: 0.45,
+      thickness: 0.65,
+      ior: 1.46,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+    });
+
+    const mochiDiscGeo = new THREE.CylinderGeometry(0.78, 0.80, 0.15, 44);
+    mochiDiscGeo.scale(1.35, 1, 0.95);
+    const mochiDisc = new THREE.Mesh(mochiDiscGeo, mochiMat);
+    mochiGroup.add(mochiDisc);
+
+    function createStretchStrandGeometry(radiusTop, radiusBottom, waistFactor) {
+      const cylGeo = new THREE.CylinderGeometry(radiusTop, radiusBottom, 1, 24, 28, false);
+      const pos = cylGeo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const pinch = waistFactor + (1 - waistFactor) * Math.pow(y * 2, 2);
+        pos.setX(i, pos.getX(i) * pinch);
+        pos.setZ(i, pos.getZ(i) * pinch);
+      }
+      cylGeo.computeVertexNormals();
+      return cylGeo;
+    }
+
+    const mochiStrands = [
+      { x: 0.0, z: 0.0, r: 0.25, waist: 0.34, phase: 0.0 },
+      { x: 0.44, z: 0.26, r: 0.13, waist: 0.26, phase: 1.2 },
+      { x: -0.40, z: 0.30, r: 0.14, waist: 0.28, phase: 2.5 },
+      { x: 0.26, z: -0.34, r: 0.12, waist: 0.24, phase: 3.7 },
+      { x: -0.44, z: -0.22, r: 0.13, waist: 0.30, phase: 4.9 },
+    ];
+    mochiStrands.forEach((st) => {
+      const geo = createStretchStrandGeometry(st.r, st.r * 1.06, st.waist);
+      const mesh = new THREE.Mesh(geo, mochiMat);
+      mesh.position.set(st.x, 0.05, st.z);
+      mochiGroup.add(mesh);
+      stretchBridges.push({ mesh, baseX: st.x, baseZ: st.z, phase: st.phase });
+    });
+    flavorMeshes.mochi = mochiGroup;
+    fillingContainer.add(mochiGroup);
+
+    // --- [4] 宇治抹茶紅豆：濃抹流心波浪 + 24 顆立體蜜紅豆 ---
+    const matchaGroup = new THREE.Group();
+    const matchaMat = new THREE.MeshPhysicalMaterial({
+      color: '#3F6212',
+      emissive: '#1A2E05',
+      emissiveIntensity: 0.16,
+      bumpMap: extraTextures.liquidWaveBump,
+      bumpScale: 0.014,
+      roughness: 0.18,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.1,
+    });
+    const matchaBaseGeo = new THREE.SphereGeometry(0.84, 52, 34);
+    deformToEggShape(matchaBaseGeo);
+    matchaBaseGeo.scale(1.0, 0.39, 1.0);
+    prepareLiquidGeometry(matchaBaseGeo, 0.02, 0.02, 4.0);
+    const matchaBase = new THREE.Mesh(matchaBaseGeo, matchaMat);
+    matchaBase.castShadow = true;
+    matchaGroup.add(matchaBase);
+    animatedLiquidMeshes.push(matchaBase);
+
+    const redBeanMat = new THREE.MeshPhysicalMaterial({
+      color: '#58111A',
+      emissive: '#2A0509',
+      emissiveIntensity: 0.14,
+      roughness: 0.16,
+      clearcoat: 0.9,
+    });
+    const beanGeo = new THREE.SphereGeometry(0.088, 18, 14);
+    beanGeo.scale(1.35, 0.85, 0.95);
+
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2 + (i % 3) * 0.4;
+      const radiusRatio = 0.24 + ((i * 7) % 10) * 0.062;
+      const bx = Math.cos(angle) * scaleX * 0.76 * radiusRatio;
+      const bz = Math.sin(angle) * scaleZ * 0.72 * radiusRatio;
+      const normDist = Math.min(1, Math.sqrt((bx / (scaleX * 0.82)) ** 2 + (bz / (scaleZ * 0.82)) ** 2));
+      const by = Math.sqrt(Math.max(0, 1 - normDist * normDist)) * (scaleY * 0.36);
+
+      const beanMesh = new THREE.Mesh(beanGeo, redBeanMat);
+      beanMesh.position.set(bx, by, bz);
+      beanMesh.rotation.set(Math.random() * 0.5, angle, Math.random() * 0.5);
+      matchaGroup.add(beanMesh);
+    }
+    flavorMeshes.matcha = matchaGroup;
+    fillingContainer.add(matchaGroup);
+
+    // --- [5] 雙重牽絲起司：金橘熔岩起司層 + 溢流起司片 + 7 股拉絲 ---
+    const cheeseGroup = new THREE.Group();
+    const cheeseMat = new THREE.MeshPhysicalMaterial({
+      color: '#FB923C',
+      emissive: '#C2410C',
+      emissiveIntensity: 0.18,
+      bumpMap: extraTextures.liquidWaveBump,
+      bumpScale: 0.012,
+      roughness: 0.14,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.08,
+    });
+
+    const cheeseCoreGeo = new THREE.SphereGeometry(0.85, 52, 34);
+    deformToEggShape(cheeseCoreGeo);
+    cheeseCoreGeo.scale(1.02, 0.36, 1.02);
+    prepareLiquidGeometry(cheeseCoreGeo, 0.022, 0.022, 5.2);
+    const cheeseCore = new THREE.Mesh(cheeseCoreGeo, cheeseMat);
+    cheeseGroup.add(cheeseCore);
+    animatedLiquidMeshes.push(cheeseCore);
+
+    const meltTongues = [
+      { x: 0.35, z: 0.94, rotY: 0.2, scale: 1.1 },
+      { x: -0.45, z: 0.91, rotY: -0.35, scale: 0.95 },
+      { x: 0.88, z: 0.58, rotY: 0.85, scale: 0.85 },
+      { x: -0.2, z: -0.95, rotY: 3.0, scale: 1.0 },
+    ];
+    meltTongues.forEach((mt) => {
+      const tongueGeo = new THREE.ConeGeometry(0.22 * mt.scale, 0.38 * mt.scale, 18);
+      tongueGeo.rotateX(Math.PI * 0.82);
+      tongueGeo.scale(1.2, 1.0, 0.32);
+      const tongueMesh = new THREE.Mesh(tongueGeo, cheeseMat);
+      tongueMesh.position.set(mt.x, -0.06, mt.z);
+      tongueMesh.rotation.y = mt.rotY;
+      cheeseGroup.add(tongueMesh);
+    });
+
+    const cheeseStrands = [
+      { x: 0.12, z: 0.14, r: 0.16, waist: 0.24, phase: 0.2 },
+      { x: -0.24, z: -0.1, r: 0.14, waist: 0.22, phase: 1.1 },
+      { x: 0.46, z: -0.18, r: 0.10, waist: 0.18, phase: 2.0 },
+      { x: -0.48, z: 0.24, r: 0.09, waist: 0.18, phase: 2.9 },
+      { x: 0.05, z: 0.48, r: 0.08, waist: 0.16, phase: 3.8 },
+      { x: -0.12, z: -0.46, r: 0.08, waist: 0.16, phase: 4.7 },
+      { x: 0.62, z: 0.18, r: 0.07, waist: 0.15, phase: 5.5 },
+    ];
+    cheeseStrands.forEach((cs) => {
+      const geo = createStretchStrandGeometry(cs.r, cs.r, cs.waist);
+      const mesh = new THREE.Mesh(geo, cheeseMat);
+      mesh.position.set(cs.x, 0.05, cs.z);
+      cheeseGroup.add(mesh);
+      stretchBridges.push({ mesh, baseX: cs.x, baseZ: cs.z, phase: cs.phase });
+    });
+    flavorMeshes.cheese = cheeseGroup;
+    fillingContainer.add(cheeseGroup);
+
+    // --- [6] 比利時苦甜可可：熔岩黑巧甘納許流心 + 3 塊生巧克力方磚 ---
+    const chocoGroup = new THREE.Group();
+    const ganacheMat = new THREE.MeshPhysicalMaterial({
+      color: '#2B120A',
+      emissive: '#140602',
+      emissiveIntensity: 0.12,
+      bumpMap: extraTextures.liquidWaveBump,
+      bumpScale: 0.016,
+      roughness: 0.1,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+    });
+    const rawChocoMat = new THREE.MeshStandardMaterial({
+      color: '#3E1C11',
+      roughness: 0.72,
+      metalness: 0.04,
+    });
+
+    const ganacheGeo = new THREE.SphereGeometry(0.84, 52, 34);
+    deformToEggShape(ganacheGeo);
+    ganacheGeo.scale(0.99, 0.36, 0.99);
+    prepareLiquidGeometry(ganacheGeo, 0.022, 0.022, 3.8);
+    const ganacheMesh = new THREE.Mesh(ganacheGeo, ganacheMat);
+    chocoGroup.add(ganacheMesh);
+    animatedLiquidMeshes.push(ganacheMesh);
+
+    const blockOffsets = [
+      { x: 0, y: 0.12, z: 0, rotY: 0.18, s: 1.0 },
+      { x: -0.46, y: 0.10, z: 0.12, rotY: -0.25, s: 0.78 },
+      { x: 0.48, y: 0.10, z: -0.1, rotY: 0.42, s: 0.76 },
+    ];
+    blockOffsets.forEach((bo) => {
+      const boxGeo = new THREE.BoxGeometry(0.46 * bo.s, 0.22 * bo.s, 0.38 * bo.s);
+      const boxMesh = new THREE.Mesh(boxGeo, rawChocoMat);
+      boxMesh.position.set(bo.x, bo.y, bo.z);
+      boxMesh.rotation.set(0.06, bo.rotY, -0.05);
+      boxMesh.castShadow = true;
+      chocoGroup.add(boxMesh);
+    });
+    flavorMeshes.chocolate = chocoGroup;
+    fillingContainer.add(chocoGroup);
+
+    // 隱藏載入遮罩
+    setTimeout(() => {
+      const overlay = document.getElementById('loading-overlay');
+      overlay.classList.add('opacity-0');
+      setTimeout(() => overlay.remove(), 500);
+    }, 300);
+
+    // ==========================================
+    // 7. 3D 模型狀態切換、加購實體同步與流動動畫迴圈
+    // ==========================================
+    function switchFlavor3D(flavorId) {
+      const flavor = FLAVORS.find(f => f.id === flavorId);
+      if (!flavor) return;
+
+      Object.entries(flavorMeshes).forEach(([key, group]) => {
+        group.visible = key === flavorId;
+      });
+
+      document.getElementById('callout-title').textContent = flavor.name;
+      document.getElementById('callout-desc').textContent = flavor.subtitle;
+      document.getElementById('callout-dot').style.backgroundColor = flavor.dotColor;
+    }
+
+    function updateAddons3D(addonIds) {
+      addons3D.condensed_milk.visible = addonIds.includes('condensed_milk');
+      addons3D.sea_salt.visible = addonIds.includes('sea_salt');
+      addons3D.kraft_box.visible = addonIds.includes('kraft_box');
+    }
+
+    function updateCakeRoast(roastId) {
+      const roast = ROAST_LEVELS.find(r => r.id === roastId);
+      if (!roast) return;
+
+      const newTextures = createCakeTextures(roast);
+      crustMaterial.map.dispose();
+      crustMaterial.bumpMap.dispose();
+      crustMaterial.roughnessMap.dispose();
+      crustMaterial.map = newTextures.colorTexture;
+      crustMaterial.bumpMap = newTextures.bumpTexture;
+      crustMaterial.roughnessMap = newTextures.roughnessTexture;
+      crustMaterial.needsUpdate = true;
+
+      flangeMaterial.color.set(roast.flangeColor);
+      flangeMaterial.needsUpdate = true;
+    }
+
+    function setCakeOpenState(open) {
+      state.isOpen = open;
+      const toggleBtnText = document.getElementById('toggle-open-text');
+      const toggleIcon = document.getElementById('toggle-icon');
+      const callout = document.getElementById('filling-callout');
+
+      if (state.isOpen) {
+        toggleBtnText.textContent = '闔上雞蛋糕';
+        toggleIcon.style.transform = 'rotate(180deg)';
+        callout.classList.remove('opacity-0', '-translate-y-2');
+        callout.classList.add('opacity-100', 'translate-y-0');
+      } else {
+        toggleBtnText.textContent = '撥開內餡';
+        toggleIcon.style.transform = 'rotate(0deg)';
+        callout.classList.add('opacity-0', '-translate-y-2');
+        callout.classList.remove('opacity-100', 'translate-y-0');
+      }
+    }
+
+    // 動畫主迴圈（驅動流心表面波紋、水滴緩慢垂墜、麻糬起司拉絲擺動）
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      // 懸浮呼吸與緩慢自轉
+      eggCakeGroup.position.y = 0.06 + Math.sin(elapsed * 1.6) * 0.045;
+      eggCakeGroup.rotation.y += 0.003;
+
+      // 動態平滑過渡鏡頭焦點
+      const desiredTarget = getResponsiveTarget();
+      controls.target.lerp(desiredTarget, 0.1);
+
+      // 上下半部平滑撥開 / 闔上插值
+      const targetTopY = state.isOpen ? 0.65 : 0.0;
+      const targetBottomY = state.isOpen ? -0.45 : 0.0;
+      const targetTopRotZ = state.isOpen ? 0.15 : 0.0;
+      const targetBottomRotZ = state.isOpen ? -0.07 : 0.0;
+
+      topGroup.position.y += (targetTopY - topGroup.position.y) * 0.11;
+      bottomGroup.position.y += (targetBottomY - bottomGroup.position.y) * 0.11;
+      topGroup.rotation.z += (targetTopRotZ - topGroup.rotation.z) * 0.11;
+      bottomGroup.rotation.z += (targetBottomRotZ - bottomGroup.rotation.z) * 0.11;
+
+      // 1. 滾動流心表面凹凸貼圖 UV 產生黏稠流動光影
+      extraTextures.liquidWaveBump.offset.x = elapsed * 0.045;
+      extraTextures.liquidWaveBump.offset.y = Math.sin(elapsed * 0.6) * 0.04;
+
+      // 2. 流心表面頂點緩慢波浪起伏（僅對當前可見的口味執行以維持高幀率）
+      animatedLiquidMeshes.forEach((mesh) => {
+        if (!mesh.parent || !mesh.parent.visible) return;
+        const geo = mesh.geometry;
+        const orig = geo.userData.origPositions;
+        const cfg = geo.userData.waveConfig;
+        if (!orig || !cfg) return;
+
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const idx = i * 3;
+          const ox = orig[idx];
+          const oy = orig[idx + 1];
+          const oz = orig[idx + 2];
+          if (oy > -0.05) {
+            const ripple =
+              Math.sin(ox * cfg.freq + elapsed * 2.1) * cfg.ampX +
+              Math.cos(oz * cfg.freq + elapsed * 1.7) * cfg.ampZ;
+            pos.setY(i, oy + ripple);
+          }
+        }
+        pos.needsUpdate = true;
+      });
+
+      // 3. 卡士達濃稠水滴隨撥開程度緩慢拉長垂墜
+      const openFactor = Math.min(1, Math.max(0, (topGroup.position.y - bottomGroup.position.y) / 1.05));
+      drippingDrops.forEach((d) => {
+        const stretch = 1.0 + openFactor * (0.35 + Math.sin(elapsed * 2.2 + d.phase) * 0.18);
+        d.mesh.scale.set(1.0 - openFactor * 0.12, stretch, 1.0 - openFactor * 0.12);
+        d.mesh.position.y = d.baseY - openFactor * 0.09 - Math.sin(elapsed * 2.2 + d.phase) * 0.025;
+      });
+
+      // 4. 麻糬與起司牽絲橋接柱動態垂直拉伸與微幅張力擺動
+      const currentGap = Math.max(0.05, topGroup.position.y - bottomGroup.position.y);
+      stretchBridges.forEach((sb) => {
+        sb.mesh.scale.y = currentGap;
+        const thinFactor = Math.max(0.52, 1.15 - currentGap * 0.45);
+        sb.mesh.scale.x = thinFactor;
+        sb.mesh.scale.z = thinFactor;
+        sb.mesh.position.y = (topGroup.position.y + bottomGroup.position.y) * 0.5;
+        sb.mesh.position.x = sb.baseX + Math.sin(elapsed * 2.4 + sb.phase) * 0.015 * openFactor;
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      if (!container) return;
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    // ==========================================
+    // 8. 語意化 HTML <form> 浮動表單渲染與多品項 JSON 陣列同步邏輯
+    // ==========================================
+    const orderForm = document.getElementById('order-form');
+    const flavorListEl = document.getElementById('flavor-list');
+    const roastListEl = document.getElementById('roast-list');
+    const toppingListEl = document.getElementById('topping-list');
+    const quantityInput = document.getElementById('quantity-input');
+
+    function renderFlavorFormOptions() {
+      flavorListEl.innerHTML = FLAVORS.map(flavor => {
+        const isChecked = flavor.id === state.selectedFlavorId;
+        return `
+          <label class="cursor-pointer shrink-0 snap-start w-[132px] lg:w-auto block">
+            <input type="radio" name="flavor" value="${flavor.id}" ${isChecked ? 'checked' : ''} class="peer sr-only" />
+            <div class="h-full p-2.5 lg:p-3 rounded-2xl border-2 border-cream-200/90 bg-white/75 hover:bg-white
+                        peer-checked:border-caramel-600 peer-checked:bg-amber-50/90 peer-checked:shadow-md peer-checked:shadow-amber-900/10
+                        transition-all flex flex-col justify-between gap-1">
+              <div class="flex items-center justify-between gap-1.5">
+                <span class="w-3 h-3 rounded-full shrink-0 border border-black/15 shadow-inner" style="background-color: ${flavor.dotColor}"></span>
+                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-cream-200/80 text-coffee-700 truncate">${flavor.badge}</span>
+              </div>
+              <div class="mt-0.5">
+                <div class="font-black text-xs lg:text-sm text-coffee-900 leading-tight">${flavor.name}</div>
+                <div class="font-extrabold text-[11px] text-caramel-700 mt-0.5">NT$ ${flavor.price}</div>
+              </div>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function renderRoastFormOptions() {
+      roastListEl.innerHTML = ROAST_LEVELS.map(roast => {
+        const isChecked = roast.id === state.selectedRoastId;
+        return `
+          <label class="cursor-pointer block">
+            <input type="radio" name="bake" value="${roast.id}" ${isChecked ? 'checked' : ''} class="peer sr-only" />
+            <div class="p-2 rounded-2xl border-2 border-cream-200 bg-white/75 hover:bg-white peer-checked:border-caramel-600 peer-checked:bg-amber-50/80 text-center transition-all">
+              <span class="w-4 h-4 rounded-full mx-auto mb-1 block border border-black/15 shadow-inner" style="background-color: ${roast.swatch}"></span>
+              <div class="font-bold text-[11px] text-coffee-900">${roast.name}</div>
+              <div class="text-[9px] text-coffee-700/75">${roast.desc}</div>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function renderToppingFormOptions() {
+      toppingListEl.innerHTML = TOPPINGS.map(topping => {
+        return `
+          <label class="cursor-pointer block">
+            <input type="checkbox" name="addon" value="${topping.id}" class="peer sr-only" />
+            <div class="px-3 py-2 rounded-xl border-2 border-cream-200 bg-white/75 hover:bg-white peer-checked:border-caramel-600 peer-checked:bg-amber-50/80 flex items-center justify-between transition-all">
+              <span class="text-xs font-bold text-coffee-900">${topping.name}</span>
+              <span class="text-[11px] font-extrabold text-caramel-700">+NT$ ${topping.price}</span>
+            </div>
+          </label>
+        `;
+      }).join('');
+    }
+
+    const advancedPanel = document.getElementById('advanced-options-panel');
+    const sheetExpandLabel = document.getElementById('sheet-expand-label');
+    const sheetExpandIcon = document.getElementById('sheet-expand-icon');
+
+    function toggleMobileSheetExpand(forceState) {
+      state.isSheetExpanded = typeof forceState === 'boolean' ? forceState : !state.isSheetExpanded;
+      if (state.isSheetExpanded) {
+        advancedPanel.classList.remove('hidden');
+        sheetExpandLabel.textContent = '收合選項';
+        sheetExpandIcon.style.transform = 'rotate(180deg)';
+      } else {
+        advancedPanel.classList.add('hidden');
+        sheetExpandLabel.textContent = '客製烤度 / 加購';
+        sheetExpandIcon.style.transform = 'rotate(0deg)';
+      }
+    }
+
+    document.getElementById('toggle-sheet-expand-btn').addEventListener('click', () => toggleMobileSheetExpand());
+    document.getElementById('sheet-handle-btn').addEventListener('click', () => toggleMobileSheetExpand());
+
+    // 同步更新即時 JSON 檢視器（包含完整購物袋陣列 orderItems 與當前表單草案）
+    function updateJsonInspectors(currentDraft) {
+      document.getElementById('formdata-preview').textContent = JSON.stringify(currentDraft, null, 2);
+
+      const cleanOrderArray = state.cart.map(item => ({
+        flavor: item.flavorId,
+        flavorName: item.flavorName,
+        bake: item.roastId,
+        bakeName: item.roastName,
+        addons: item.addonIds,
+        quantity: item.qty,
+        unitPrice: item.unitPrice,
+        subtotal: item.unitPrice * item.qty
+      }));
+
+      const arrayPayload = {
+        totalLineItems: cleanOrderArray.length,
+        totalQuantity: cleanOrderArray.reduce((s, i) => s + i.quantity, 0),
+        grandTotal: cleanOrderArray.reduce((s, i) => s + i.subtotal, 0),
+        orderItems: cleanOrderArray
+      };
+
+      document.getElementById('json-array-count').textContent = `${cleanOrderArray.length} 筆品項`;
+      document.getElementById('cart-array-preview').textContent = JSON.stringify(arrayPayload, null, 2);
+    }
+
+    function handleFormChange(flavorChanged = false, forceOpenAfterSwitch = true) {
+      const formData = new FormData(orderForm);
+      const flavorId = formData.get('flavor') || 'original';
+      const roastId = formData.get('bake') || 'classic';
+      const addonIds = formData.getAll('addon');
+      const qty = Math.max(1, Math.min(20, Number(formData.get('quantity')) || 1));
+
+      const prevFlavorId = state.selectedFlavorId;
+      const prevRoastId = state.selectedRoastId;
+
+      state.selectedFlavorId = flavorId;
+      state.selectedRoastId = roastId;
+      state.selectedToppings = addonIds;
+      state.quantity = qty;
+
+      if (flavorChanged || prevFlavorId !== flavorId) {
+        switchFlavor3D(flavorId);
+        if (forceOpenAfterSwitch) {
+          setCakeOpenState(true);
+        }
+      }
+
+      if (prevRoastId !== roastId) {
+        const roastObj = ROAST_LEVELS.find(r => r.id === roastId);
+        document.getElementById('roast-label-badge').textContent = roastObj.name;
+        updateCakeRoast(roastId);
+      }
+
+      // 即時在 3D 雞蛋糕上顯示或隱藏勾選的加購配料與禮盒
+      updateAddons3D(addonIds);
+
+      const flavorObj = FLAVORS.find(f => f.id === flavorId);
+      const addonsTotal = addonIds.reduce((sum, aid) => {
+        const found = TOPPINGS.find(t => t.id === aid);
+        return sum + (found ? found.price : 0);
+      }, 0);
+      const unitPrice = flavorObj.price + addonsTotal;
+      const subtotal = unitPrice * qty;
+
+      document.getElementById('btn-subtotal').textContent = `NT$ ${subtotal}`;
+      document.getElementById('hud-unit-price').textContent = `NT$ ${unitPrice} / 5入`;
+
+      updateJsonInspectors({
+        flavor: flavorId,
+        bake: roastId,
+        addons: addonIds,
+        quantity: qty,
+        unitPrice: unitPrice,
+        subtotal: subtotal
+      });
+    }
+
+    orderForm.addEventListener('change', (e) => {
+      const isFlavor = e.target && e.target.name === 'flavor';
+      handleFormChange(isFlavor, true);
+    });
+
+    document.getElementById('qty-minus').addEventListener('click', () => {
+      const current = Number(quantityInput.value) || 1;
+      if (current > 1) {
+        quantityInput.value = current - 1;
+        handleFormChange(false, false);
+      }
+    });
+
+    document.getElementById('qty-plus').addEventListener('click', () => {
+      const current = Number(quantityInput.value) || 1;
+      if (current < 20) {
+        quantityInput.value = current + 1;
+        handleFormChange(false, false);
+      }
+    });
+
+    document.getElementById('toggle-open-btn').addEventListener('click', () => {
+      setCakeOpenState(!state.isOpen);
+    });
+
+    document.getElementById('reset-camera-btn').addEventListener('click', () => {
+      camera.position.copy(defaultCameraPos);
+      controls.target.copy(getResponsiveTarget());
+      controls.update();
+    });
+
+    let toastTimer;
+    function showToast(msg) {
+      const toast = document.getElementById('toast-notification');
+      document.getElementById('toast-message').textContent = msg;
+      toast.classList.remove('-translate-y-8', 'lg:translate-y-16', 'opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('-translate-y-8', 'lg:translate-y-16', 'opacity-0');
+      }, 2800);
+    }
+
+    // 重置表單回預設狀態（方便連續點選下一種口味加入購物車陣列）
+    function resetOrderFormToDefault() {
+      orderForm.reset();
+      const defaultFlavorRadio = orderForm.querySelector('input[name="flavor"][value="original"]');
+      const defaultBakeRadio = orderForm.querySelector('input[name="bake"][value="classic"]');
+      if (defaultFlavorRadio) defaultFlavorRadio.checked = true;
+      if (defaultBakeRadio) defaultBakeRadio.checked = true;
+      quantityInput.value = 1;
+
+      // 關閉雞蛋糕並同步重置 3D 狀態與加購顯示
+      setCakeOpenState(false);
+      handleFormChange(true, false);
+    }
+
+    // ==========================================
+    // 9. 表單 Submit：寫入購物袋陣列 + 自動重置表單
+    // ==========================================
+    orderForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const formData = new FormData(orderForm);
+      const flavorId = formData.get('flavor') || 'original';
+      const roastId = formData.get('bake') || 'classic';
+      const addonIds = formData.getAll('addon');
+      const qty = Number(formData.get('quantity')) || 1;
+
+      const flavor = FLAVORS.find(f => f.id === flavorId);
+      const roast = ROAST_LEVELS.find(r => r.id === roastId);
+      const addonItems = addonIds
+        .map(tid => TOPPINGS.find(t => t.id === tid))
+        .filter(Boolean);
+
+      const addonsTotal = addonItems.reduce((sum, item) => sum + item.price, 0);
+      const unitPrice = flavor.price + addonsTotal;
+      const itemKey = `${flavorId}_${roastId}_${[...addonIds].sort().join(',')}`;
+
+      const existing = state.cart.find(item => item.key === itemKey);
+      if (existing) {
+        existing.qty += qty;
+      } else {
+        state.cart.push({
+          key: itemKey,
+          flavorId,
+          flavorName: flavor.name,
+          roastId,
+          roastName: roast.name,
+          addonIds: [...addonIds],
+          toppingNames: addonItems.map(a => a.name),
+          unitPrice,
+          dotColor: flavor.dotColor,
+          qty
+        });
+      }
+
+      // 加入購物袋後立即重置表單，方便顧客繼續點選其他口味
+      resetOrderFormToDefault();
+      renderCart();
+
+      // 購物袋按鈕彈跳視覺回饋
+      const cartBtn = document.getElementById('open-cart-btn');
+      cartBtn.classList.add('scale-110', 'ring-4', 'ring-amber-400/50');
+      setTimeout(() => cartBtn.classList.remove('scale-110', 'ring-4', 'ring-amber-400/50'), 350);
+
+      showToast(`已加入 ${qty} 份「${flavor.name}」！表單已重置可繼續加點`);
+    });
+
+    function renderCart() {
+      const containerEl = document.getElementById('cart-items-container');
+      const emptyStateEl = document.getElementById('empty-cart-state');
+      const footerEl = document.getElementById('cart-footer');
+      const badgeEl = document.getElementById('cart-badge');
+      const drawerBadgeEl = document.getElementById('drawer-count-badge');
+      const clearCartBtn = document.getElementById('clear-cart-btn');
+
+      const totalQty = state.cart.reduce((sum, item) => sum + item.qty, 0);
+      const totalAmount = state.cart.reduce((sum, item) => sum + item.unitPrice * item.qty, 0);
+
+      badgeEl.textContent = totalQty;
+      drawerBadgeEl.textContent = `${state.cart.length} 品項 / ${totalQty} 份`;
+
+      Array.from(containerEl.children).forEach(child => {
+        if (child.id !== 'empty-cart-state') child.remove();
+      });
+
+      if (state.cart.length === 0) {
+        emptyStateEl.classList.remove('hidden');
+        footerEl.classList.add('hidden');
+        clearCartBtn.classList.add('hidden');
+        handleFormChange(false, false);
+        return;
+      }
+
+      emptyStateEl.classList.add('hidden');
+      footerEl.classList.remove('hidden');
+      clearCartBtn.classList.remove('hidden');
+
+      state.cart.forEach((item, index) => {
+        const toppingText = item.toppingNames.length > 0
+          ? `＋${item.toppingNames.join('、')}`
+          : '無額外配料';
+
+        const card = document.createElement('div');
+        card.className = 'bg-white p-4 rounded-2xl border border-cream-200 shadow-xs flex items-center justify-between gap-3';
+        card.innerHTML = `
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full shrink-0" style="background-color: ${item.dotColor}"></span>
+              <span class="font-bold text-sm text-coffee-900 truncate">${item.flavorName}</span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-caramel-700 shrink-0">${item.roastName}</span>
+            </div>
+            <div class="text-xs text-coffee-700/85 truncate">
+              ${toppingText}
+            </div>
+            <div class="text-[11px] font-semibold text-caramel-700">
+              單份 NT$ ${item.unitPrice}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="flex items-center bg-cream-50 border border-cream-200 rounded-xl p-0.5">
+              <button type="button" data-idx="${index}" class="cart-dec w-7 h-7 rounded-lg hover:bg-cream-200/70 font-bold text-coffee-800 text-sm">−</button>
+              <span class="w-7 text-center text-xs font-bold text-coffee-900">${item.qty}</span>
+              <button type="button" data-idx="${index}" class="cart-inc w-7 h-7 rounded-lg hover:bg-cream-200/70 font-bold text-coffee-800 text-sm">+</button>
+            </div>
+            <div class="text-right min-w-[58px] font-black text-sm text-coffee-900">
+              NT$ ${item.unitPrice * item.qty}
+            </div>
+          </div>
+        `;
+        containerEl.appendChild(card);
+      });
+
+      document.getElementById('cart-subtotal-text').textContent = `NT$ ${totalAmount}`;
+      document.getElementById('cart-total-text').textContent = `NT$ ${totalAmount}`;
+      document.getElementById('modal-total-amount').textContent = `NT$ ${totalAmount}`;
+
+      document.querySelectorAll('.cart-dec').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          if (state.cart[idx].qty > 1) {
+            state.cart[idx].qty--;
+          } else {
+            state.cart.splice(idx, 1);
+          }
+          renderCart();
+        });
+      });
+
+      document.querySelectorAll('.cart-inc').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          state.cart[idx].qty++;
+          renderCart();
+        });
+      });
+
+      handleFormChange(false, false);
+    }
+
+    document.getElementById('clear-cart-btn').addEventListener('click', () => {
+      state.cart = [];
+      renderCart();
+      showToast('已清空購物袋所有品項');
+    });
+
+    // 開關購物車抽屜
+    const drawer = document.getElementById('cart-drawer');
+    const backdrop = document.getElementById('cart-drawer-backdrop');
+
+    function openCartDrawer() {
+      backdrop.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        backdrop.classList.remove('opacity-0');
+        drawer.classList.remove('translate-x-full');
+      });
+    }
+
+    function closeCartDrawer() {
+      backdrop.classList.add('opacity-0');
+      drawer.classList.add('translate-x-full');
+      setTimeout(() => {
+        backdrop.classList.add('hidden');
+      }, 300);
+    }
+
+    document.getElementById('open-cart-btn').addEventListener('click', openCartDrawer);
+    document.getElementById('close-cart-btn').addEventListener('click', closeCartDrawer);
+    backdrop.addEventListener('click', closeCartDrawer);
+
+    // 結帳彈窗互動
+    const checkoutModal = document.getElementById('checkout-modal');
+    const checkoutForm = document.getElementById('checkout-form');
+    const orderSuccessView = document.getElementById('order-success-view');
+
+    document.getElementById('proceed-checkout-btn').addEventListener('click', () => {
+      closeCartDrawer();
+      checkoutForm.classList.remove('hidden');
+      orderSuccessView.classList.add('hidden');
+      checkoutModal.classList.remove('hidden');
+      checkoutModal.classList.add('flex');
+    });
+
+    document.getElementById('close-checkout-modal-btn').addEventListener('click', () => {
+      checkoutModal.classList.add('hidden');
+      checkoutModal.classList.remove('flex');
+    });
+
+    checkoutForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const formData = new FormData(checkoutForm);
+      const delivery = formData.get('delivery') === 'pickup' ? '🏪 現場自取（約 12 分鐘出爐）' : '🛵 職人保溫外送';
+      const payment = formData.get('payment');
+      const randomOrderNo = `#EC-${Math.floor(100000 + Math.random() * 900000)}`;
+
+      document.getElementById('order-number-display').textContent = randomOrderNo;
+      document.getElementById('order-delivery-display').textContent = delivery;
+      document.getElementById('order-payment-display').textContent = `${payment} 已確認`;
+
+      checkoutForm.classList.add('hidden');
+      orderSuccessView.classList.remove('hidden');
+
+      state.cart = [];
+      renderCart();
+    });
+
+    document.getElementById('finish-order-btn').addEventListener('click', () => {
+      checkoutModal.classList.add('hidden');
+      checkoutModal.classList.remove('flex');
+    });
+
+    // 初始化所有表單元素與初始 3D 狀態
+    renderFlavorFormOptions();
+    renderRoastFormOptions();
+    renderToppingFormOptions();
+    switchFlavor3D(state.selectedFlavorId);
+    renderCart();
+    handleFormChange(false, false);
+  </script>
+</body>
+</html>
