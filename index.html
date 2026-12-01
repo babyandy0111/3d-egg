@@ -93,7 +93,7 @@
     <!-- 載入提示遮罩 -->
     <div id="loading-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-cream-50/95 backdrop-blur-md z-30 transition-opacity duration-500">
       <div class="w-11 h-11 border-4 border-cream-300 border-t-caramel-600 rounded-full animate-spin mb-2.5"></div>
-      <p class="text-xs md:text-sm font-semibold text-coffee-800">正在出爐 3D 脆皮雞蛋糕...</p>
+      <p id="loading-text" class="text-xs md:text-sm font-semibold text-coffee-800">正在出爐 3D 脆皮雞蛋糕...</p>
     </div>
 
     <!-- 內餡狀態浮動標示卡片（位於 3D 模型上方安全視覺區，不與底部表單重疊） -->
@@ -437,6 +437,8 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
     // ==========================================
     // 1. 產品資料定義（六種口味、烤度與加購配料）
@@ -930,7 +932,92 @@
     bottomCapGeo.rotateX(-Math.PI / 2);
     deformToEggShape(bottomCapGeo);
     const bottomCapMesh = new THREE.Mesh(bottomCapGeo, innerSpongeMat);
+    bottomCapMesh.position.y = -0.002;
     bottomGroup.add(bottomCapMesh);
+
+    // 微調頂部海綿切面 Y 座標避免面重疊
+    topCapMesh.position.y = 0.002;
+
+    // ==========================================
+    // 4.1 引入 2K 烘焙實體模型 (egg-cake.glb) 與 Draco 解壓縮
+    // ==========================================
+    let loadedTopCrust = null;
+    let loadedBottomCrust = null;
+
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
+
+    function hideLoadingOverlay() {
+      const overlay = document.getElementById('loading-overlay');
+      if (overlay) {
+        overlay.classList.add('opacity-0');
+        setTimeout(() => overlay.remove(), 500);
+      }
+    }
+
+    gltfLoader.load(
+      './models/egg-cake.glb',
+      (gltf) => {
+        const topCrust = gltf.scene.getObjectByName('Top_Crust');
+        const bottomCrust = gltf.scene.getObjectByName('Bottom_Crust');
+
+        if (topCrust) {
+          topCrust.castShadow = true;
+          topCrust.receiveShadow = true;
+          if (topCrust.material) {
+            if (topCrust.material.map) topCrust.material.map.colorSpace = THREE.SRGBColorSpace;
+            topCrust.material.roughness = 0.78;
+            topCrust.material.metalness = 0.01;
+          }
+          // 替換掉程序化生成外殼與溢邊
+          topMesh.visible = false;
+          flangeMesh.visible = false;
+          topGroup.add(topCrust);
+          loadedTopCrust = topCrust;
+        }
+
+        if (bottomCrust) {
+          bottomCrust.castShadow = true;
+          bottomCrust.receiveShadow = true;
+          if (bottomCrust.material) {
+            if (bottomCrust.material.map) bottomCrust.material.map.colorSpace = THREE.SRGBColorSpace;
+            bottomCrust.material.roughness = 0.78;
+            bottomCrust.material.metalness = 0.01;
+          }
+          // 替換掉程序化生成下半外殼
+          bottomMesh.visible = false;
+          bottomGroup.add(bottomCrust);
+          loadedBottomCrust = bottomCrust;
+        }
+
+        // 載入完成立即套用當前選取的烘烤焦度
+        if (typeof updateCakeRoast === 'function') {
+          updateCakeRoast(state.selectedRoastId);
+        }
+
+        console.log('✅ 3D 雞蛋糕模型 (Draco GLB + 2K 烘焙貼圖) 載入並綁定完成！');
+        hideLoadingOverlay();
+      },
+      (xhr) => {
+        if (xhr.lengthComputable && xhr.total > 0) {
+          const percent = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+          const loadingText = document.getElementById('loading-text');
+          if (loadingText) {
+            loadingText.textContent = `正在出爐 3D 脆皮雞蛋糕... ${percent}%`;
+          }
+        }
+      },
+      (err) => {
+        console.warn('載入 egg-cake.glb 失敗，已自動降級使用程序化幾何外殼：', err);
+        hideLoadingOverlay();
+      }
+    );
+
+    // 保底計時器（最多 3.5 秒自動淡出載入遮罩，避免網路異常阻礙瀏覽）
+    setTimeout(hideLoadingOverlay, 3500);
 
     // ==========================================
     // 5. 加購配料與包裝 3D 實體化群組（煉乳淋醬、海鹽脆片、牛皮紙禮盒）
@@ -1368,13 +1455,6 @@
     flavorMeshes.chocolate = chocoGroup;
     fillingContainer.add(chocoGroup);
 
-    // 隱藏載入遮罩
-    setTimeout(() => {
-      const overlay = document.getElementById('loading-overlay');
-      overlay.classList.add('opacity-0');
-      setTimeout(() => overlay.remove(), 500);
-    }, 300);
-
     // ==========================================
     // 7. 3D 模型狀態切換、加購實體同步與流動動畫迴圈
     // ==========================================
@@ -1397,10 +1477,28 @@
       addons3D.kraft_box.visible = addonIds.includes('kraft_box');
     }
 
+    const ROAST_TINTS = {
+      light: new THREE.Color('#FFF3D9'),   // 微金黃：輕盈暖金黃色階
+      classic: new THREE.Color('#FFFFFF'), // 經典金黃：100% 原始 2K 烘焙梅納反應色澤
+      crispy: new THREE.Color('#D8956F'),  // 焦香脆皮：加深琥珀焦糖香酥色階
+    };
+
     function updateCakeRoast(roastId) {
       const roast = ROAST_LEVELS.find(r => r.id === roastId);
       if (!roast) return;
 
+      // 1. 同步 GLB 烘焙模型材質色階 Tint
+      const tint = ROAST_TINTS[roastId] || new THREE.Color('#FFFFFF');
+      if (loadedTopCrust && loadedTopCrust.material) {
+        loadedTopCrust.material.color.copy(tint);
+        loadedTopCrust.material.needsUpdate = true;
+      }
+      if (loadedBottomCrust && loadedBottomCrust.material) {
+        loadedBottomCrust.material.color.copy(tint);
+        loadedBottomCrust.material.needsUpdate = true;
+      }
+
+      // 2. 備用程序化材質同步更新
       const newTextures = createCakeTextures(roast);
       crustMaterial.map.dispose();
       crustMaterial.bumpMap.dispose();
