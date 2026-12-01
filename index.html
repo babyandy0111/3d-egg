@@ -948,6 +948,7 @@
     let loadedTopCrust = null;
     let loadedBottomCrust = null;
     let loadedCustomFilling = null;
+    let blenderCustomFilling = null;
 
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
@@ -1005,16 +1006,25 @@
           customFilling.castShadow = true;
           customFilling.receiveShadow = true;
           if (customFilling.material) {
-            if (customFilling.material.map) customFilling.material.map.colorSpace = THREE.SRGBColorSpace;
+            if (customFilling.material.map) {
+              customFilling.material.map.colorSpace = THREE.SRGBColorSpace;
+              customFilling.userData.originalMap = customFilling.material.map;
+            }
+            if (customFilling.material.normalMap) {
+              customFilling.userData.originalNormalMap = customFilling.material.normalMap;
+            }
             customFilling.material.roughness = 0.15;
             customFilling.material.metalness = 0.0;
           }
           eggCakeGroup.add(customFilling);
           loadedCustomFilling = customFilling;
+          blenderCustomFilling = customFilling;
         }
 
         // 載入完成立即套用當前選取的口味與烘烤焦度
-        if (typeof switchFlavor3D === 'function') {
+        if (typeof updateSceneForSelection === 'function') {
+          updateSceneForSelection(state.selectedFlavorId);
+        } else if (typeof switchFlavor3D === 'function') {
           switchFlavor3D(state.selectedFlavorId);
         }
         if (typeof updateCakeRoast === 'function') {
@@ -1204,7 +1214,8 @@
     // 6. 六種口味專屬「動態流動與牽絲擬真內餡」建立
     // ==========================================
     const fillingContainer = new THREE.Group();
-    eggCakeGroup.add(fillingContainer);
+    const fillingGroup = fillingContainer; // 舊版 Three.js 程式化內餡群組
+    eggCakeGroup.add(fillingGroup);
 
     const flavorMeshes = {};
     const stretchBridges = []; // 動態垂直拉伸牽絲柱
@@ -1478,6 +1489,13 @@
     flavorMeshes.chocolate = chocoGroup;
     fillingContainer.add(chocoGroup);
 
+    // 專屬單獨動態牽絲柱 stretchMesh（當成功載入 Custom_Filling 時，僅在選擇黑糖麻糬或雙重牽絲起司時單獨於中央顯示配合溢流內餡）
+    const stretchGeo = createStretchStrandGeometry(0.24, 0.25, 0.32);
+    const stretchMesh = new THREE.Mesh(stretchGeo, mochiMat);
+    stretchMesh.position.set(0.0, 0.05, 0.0);
+    stretchMesh.visible = false;
+    eggCakeGroup.add(stretchMesh);
+
     // ==========================================
     // 7. 3D 模型狀態切換、加購實體同步與流動動畫迴圈
     // ==========================================
@@ -1487,63 +1505,124 @@
       },
       custard: {
         visible: true,
-        color: '#FFDE6A', // 濃郁香草卡士達暖奶黃
-        roughness: 0.12
+        color: '#FFDE59', // 濃郁香草卡士達純淨暖奶黃
+        roughness: 0.10,
+        emissive: '#B45309',
+        emissiveIntensity: 0.10
       },
       mochi: {
         visible: true,
-        color: '#52200A', // 琥珀深黑糖蜜
-        roughness: 0.09
+        color: '#5C220E', // 琥珀深黑糖蜜濃郁醬色
+        roughness: 0.08,
+        emissive: '#3D1505',
+        emissiveIntensity: 0.12
       },
       matcha: {
         visible: true,
-        color: '#446E11', // 宇治抹茶濃郁茶綠
-        roughness: 0.22
+        color: '#426E12', // 宇治抹茶濃郁茶綠純色（擺脫烘焙黃底干擾）
+        roughness: 0.18,
+        emissive: '#183006',
+        emissiveIntensity: 0.12
       },
       cheese: {
         visible: true,
         color: '#FB923C', // 熔岩金橘雙重起司
-        roughness: 0.14
+        roughness: 0.12,
+        emissive: '#C2410C',
+        emissiveIntensity: 0.14
       },
       chocolate: {
         visible: true,
-        color: '#2B120A', // 比利時 70% 苦甜深黑巧
-        roughness: 0.15
+        color: '#281108', // 比利時 70% 苦甜深黑巧甘納許醬色
+        roughness: 0.12,
+        emissive: '#140602',
+        emissiveIntensity: 0.10
       }
     };
 
-    function switchFlavor3D(flavorId) {
+    function updateSceneForSelection(flavorId) {
       const flavor = FLAVORS.find(f => f.id === flavorId);
       if (!flavor) return;
 
-      Object.entries(flavorMeshes).forEach(([key, group]) => {
-        group.visible = key === flavorId;
-      });
+      const customFilling = blenderCustomFilling || loadedCustomFilling;
 
-      // 同步動態更新 Custom_Filling 寫實溢流內餡材質與顯示
-      const fCfg = FLAVOR_FILLING_CONFIG[flavorId];
-      if (loadedCustomFilling) {
-        if (fCfg && fCfg.visible) {
-          loadedCustomFilling.visible = true;
-          if (loadedCustomFilling.material) {
-            loadedCustomFilling.material.color.set(fCfg.color);
-            loadedCustomFilling.material.roughness = fCfg.roughness;
-            loadedCustomFilling.material.needsUpdate = true;
-          }
-          // 有內餡時隱藏海綿剖面避免穿透
-          topCapMesh.visible = false;
-          bottomCapMesh.visible = false;
-        } else {
-          // 經典原味：隱藏 Custom_Filling，純粹展現海綿蜂巢剖面
-          loadedCustomFilling.visible = false;
+      if (!customFilling) {
+        // 尚未載入 Blender 模型前，使用備用程序化內餡
+        fillingGroup.visible = true;
+        Object.entries(flavorMeshes).forEach(([key, group]) => {
+          group.visible = key === flavorId;
+        });
+        if (stretchMesh) stretchMesh.visible = false;
+        topCapMesh.visible = (flavorId === 'original');
+        bottomCapMesh.visible = (flavorId === 'original');
+      } else {
+        // 成功載入 Blender 的 blenderCustomFilling 後：
+        // 1. 原本程式化的 fillingGroup 預設設為 visible = false（不顯示舊的 blobMesh 與 drips），
+        //    讓畫面 100% 純粹顯示 Blender 捏出來的 Custom_Filling
+        fillingGroup.visible = false;
+
+        const fCfg = FLAVOR_FILLING_CONFIG[flavorId];
+
+        if (flavorId === 'original') {
+          // 僅在選『經典原味』時隱藏 blenderCustomFilling；純粹展現蓬鬆海綿蜂巢剖面
+          customFilling.visible = false;
+          if (stretchMesh) stretchMesh.visible = false;
           topCapMesh.visible = true;
           bottomCapMesh.visible = true;
+        } else {
+          // 有內餡口味：純粹顯示 Custom_Filling，並隱藏外殼剖面避免穿透
+          customFilling.visible = true;
+          topCapMesh.visible = false;
+          bottomCapMesh.visible = false;
+
+          // 僅在選『黑糖麻糬』或『雙重牽絲起司』時，額外單獨顯示中間那根動態牽絲柱 stretchMesh 配合 Custom_Filling
+          if (stretchMesh) {
+            if (flavorId === 'mochi') {
+              stretchMesh.material = mochiMat;
+              stretchMesh.visible = true;
+            } else if (flavorId === 'cheese') {
+              stretchMesh.material = cheeseMat;
+              stretchMesh.visible = true;
+            } else {
+              stretchMesh.visible = false;
+            }
+          }
+
+          // 修正口味變色被黃色貼圖混濁的問題：
+          // 將原本烘焙的偏黃 map 設為 null，完整保留 normalMap（氣孔與褶皺凹凸細節）與高光澤質感，
+          // 再套用各口味的 color、roughness 與微弱自發光 emissive
+          if (customFilling.material) {
+            const mat = customFilling.material;
+            if (mat.map) {
+              if (!mat.userData.originalMap) {
+                mat.userData.originalMap = mat.map;
+              }
+              mat.map = null;
+            }
+            if (fCfg) {
+              mat.color.set(fCfg.color);
+              mat.roughness = fCfg.roughness !== undefined ? fCfg.roughness : 0.14;
+              mat.metalness = 0.0;
+              if (fCfg.emissive) {
+                mat.emissive.set(fCfg.emissive);
+                mat.emissiveIntensity = fCfg.emissiveIntensity !== undefined ? fCfg.emissiveIntensity : 0.12;
+              } else {
+                mat.emissive.setHex(0x000000);
+                mat.emissiveIntensity = 0.0;
+              }
+            }
+            mat.needsUpdate = true;
+          }
         }
       }
 
       document.getElementById('callout-title').textContent = flavor.name;
       document.getElementById('callout-desc').textContent = flavor.subtitle;
       document.getElementById('callout-dot').style.backgroundColor = flavor.dotColor;
+    }
+
+    function switchFlavor3D(flavorId) {
+      updateSceneForSelection(flavorId);
     }
 
     function updateAddons3D(addonIds) {
@@ -1635,59 +1714,77 @@
       extraTextures.liquidWaveBump.offset.x = elapsed * 0.045;
       extraTextures.liquidWaveBump.offset.y = Math.sin(elapsed * 0.6) * 0.04;
 
-      // 2. 流心表面頂點緩慢波浪起伏（僅對當前可見的口味執行以維持高幀率）
-      animatedLiquidMeshes.forEach((mesh) => {
-        if (!mesh.parent || !mesh.parent.visible) return;
-        const geo = mesh.geometry;
-        const orig = geo.userData.origPositions;
-        const cfg = geo.userData.waveConfig;
-        if (!orig || !cfg) return;
+      // 2. 流心表面頂點緩慢波浪起伏（僅在 fillingGroup 可見時執行以維持高幀率）
+      if (fillingGroup.visible) {
+        animatedLiquidMeshes.forEach((mesh) => {
+          if (!mesh.parent || !mesh.parent.visible) return;
+          const geo = mesh.geometry;
+          const orig = geo.userData.origPositions;
+          const cfg = geo.userData.waveConfig;
+          if (!orig || !cfg) return;
 
-        const pos = geo.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          const idx = i * 3;
-          const ox = orig[idx];
-          const oy = orig[idx + 1];
-          const oz = orig[idx + 2];
-          if (oy > -0.05) {
-            const ripple =
-              Math.sin(ox * cfg.freq + elapsed * 2.1) * cfg.ampX +
-              Math.cos(oz * cfg.freq + elapsed * 1.7) * cfg.ampZ;
-            pos.setY(i, oy + ripple);
+          const pos = geo.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            const idx = i * 3;
+            const ox = orig[idx];
+            const oy = orig[idx + 1];
+            const oz = orig[idx + 2];
+            if (oy > -0.05) {
+              const ripple =
+                Math.sin(ox * cfg.freq + elapsed * 2.1) * cfg.ampX +
+                Math.cos(oz * cfg.freq + elapsed * 1.7) * cfg.ampZ;
+              pos.setY(i, oy + ripple);
+            }
           }
-        }
-        pos.needsUpdate = true;
-      });
+          pos.needsUpdate = true;
+        });
+      }
 
-      // 3. 卡士達濃稠水滴隨撥開程度緩慢拉長垂墜
-      const openFactor = Math.min(1, Math.max(0, (topGroup.position.y - bottomGroup.position.y) / 1.05));
-      drippingDrops.forEach((d) => {
-        const stretch = 1.0 + openFactor * (0.35 + Math.sin(elapsed * 2.2 + d.phase) * 0.18);
-        d.mesh.scale.set(1.0 - openFactor * 0.12, stretch, 1.0 - openFactor * 0.12);
-        d.mesh.position.y = d.baseY - openFactor * 0.09 - Math.sin(elapsed * 2.2 + d.phase) * 0.025;
-      });
-
-      // 4. 麻糬與起司牽絲橋接柱動態垂直拉伸與微幅張力擺動
+      // 3. 計算開口進度 openProgress (0.0: 閉合, 1.0: 完全張開)
       const currentGap = Math.max(0.05, topGroup.position.y - bottomGroup.position.y);
-      stretchBridges.forEach((sb) => {
-        sb.mesh.scale.y = currentGap;
-        const thinFactor = Math.max(0.52, 1.15 - currentGap * 0.45);
-        sb.mesh.scale.x = thinFactor;
-        sb.mesh.scale.z = thinFactor;
-        sb.mesh.position.y = (topGroup.position.y + bottomGroup.position.y) * 0.5;
-        sb.mesh.position.x = sb.baseX + Math.sin(elapsed * 2.4 + sb.phase) * 0.015 * openFactor;
-      });
+      const openProgress = Math.min(1.0, Math.max(0.0, (topGroup.position.y - bottomGroup.position.y) / 1.05));
+      const openFactor = openProgress;
 
-      // 5. Custom_Filling 寫實溢流內餡垂直彈性拉伸與重力懸垂動畫
-      if (loadedCustomFilling && loadedCustomFilling.visible) {
-        const gap = Math.max(0, topGroup.position.y - bottomGroup.position.y);
-        const factor = Math.min(1, Math.max(0, gap / 1.05));
-        // 撥開時 Y 軸縱向拉伸，XZ 軸微微內縮產生高黏稠彈性張力
-        const stretchY = 1.0 + factor * (0.45 + Math.sin(elapsed * 2.6) * 0.03 * (1 - factor));
-        const pinchXZ = Math.max(0.72, 1.0 - factor * 0.16);
-        loadedCustomFilling.scale.set(pinchXZ, stretchY, pinchXZ);
-        // 內餡跟隨上下殼開口居中微垂懸
-        loadedCustomFilling.position.y = (topGroup.position.y + bottomGroup.position.y) * 0.36;
+      if (fillingGroup.visible) {
+        // 卡士達濃稠水滴隨撥開程度緩慢拉長垂墜
+        drippingDrops.forEach((d) => {
+          const stretch = 1.0 + openProgress * (0.35 + Math.sin(elapsed * 2.2 + d.phase) * 0.18);
+          d.mesh.scale.set(1.0 - openProgress * 0.12, stretch, 1.0 - openProgress * 0.12);
+          d.mesh.position.y = d.baseY - openProgress * 0.09 - Math.sin(elapsed * 2.2 + d.phase) * 0.025;
+        });
+
+        // 麻糬與起司牽絲橋接柱動態垂直拉伸與微幅張力擺動
+        stretchBridges.forEach((sb) => {
+          sb.mesh.scale.y = currentGap;
+          const thinFactor = Math.max(0.52, 1.15 - currentGap * 0.45);
+          sb.mesh.scale.x = thinFactor;
+          sb.mesh.scale.z = thinFactor;
+          sb.mesh.position.y = (topGroup.position.y + bottomGroup.position.y) * 0.5;
+          sb.mesh.position.x = sb.baseX + Math.sin(elapsed * 2.4 + sb.phase) * 0.015 * openProgress;
+        });
+      }
+
+      // 4. 單獨中間動態牽絲柱 stretchMesh（配合 Custom_Filling 垂直拉伸與張力擺動）
+      if (stretchMesh && stretchMesh.visible) {
+        stretchMesh.scale.y = currentGap;
+        const thinFactor = Math.max(0.48, 1.12 - currentGap * 0.42);
+        stretchMesh.scale.x = thinFactor;
+        stretchMesh.scale.z = thinFactor;
+        stretchMesh.position.y = (topGroup.position.y + bottomGroup.position.y) * 0.5;
+        stretchMesh.position.x = Math.sin(elapsed * 2.4) * 0.012 * openProgress;
+      }
+
+      // 5. Custom_Filling 寫實溢流內餡擬真擠壓變形：
+      // 當雞蛋糕張開（openProgress 增加）時，隨之微微垂直拉長（scale.y 增加約 25%）並輕微上下起伏，模擬濃稠內餡被餅皮拉開的黏稠張力
+      const fillingToAnimate = blenderCustomFilling || loadedCustomFilling;
+      if (fillingToAnimate && fillingToAnimate.visible) {
+        const stretchY = 1.0 + openProgress * 0.25 + Math.sin(elapsed * 2.6) * 0.015 * openProgress;
+        const pinchXZ = 1.0 - openProgress * 0.08;
+        fillingToAnimate.scale.set(pinchXZ, stretchY, pinchXZ);
+
+        const centerOpeningY = (topGroup.position.y + bottomGroup.position.y) * 0.35;
+        const bobY = Math.sin(elapsed * 2.8) * 0.012 * openProgress;
+        fillingToAnimate.position.y = centerOpeningY + bobY;
       }
 
       controls.update();
