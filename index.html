@@ -1006,15 +1006,30 @@
           customFilling.castShadow = true;
           customFilling.receiveShadow = true;
           if (customFilling.material) {
-            if (customFilling.material.map) {
-              customFilling.material.map.colorSpace = THREE.SRGBColorSpace;
-              customFilling.userData.originalMap = customFilling.material.map;
+            const oldMat = customFilling.material;
+            const originalMap = oldMat.map;
+            const originalNormal = oldMat.normalMap;
+
+            // 升級為食品級 MeshPhysicalMaterial（解鎖 clearcoat 清漆糖衣、transmission 半透光與 sheen 絲絨感）
+            const physicalMat = new THREE.MeshPhysicalMaterial({
+              color: oldMat.color.clone(),
+              normalMap: originalNormal,
+              normalScale: oldMat.normalScale ? oldMat.normalScale.clone() : new THREE.Vector2(1, 1),
+              roughness: 0.10,
+              metalness: 0.0,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.05,
+              reflectivity: 0.9,
+            });
+
+            if (originalMap) {
+              originalMap.colorSpace = THREE.SRGBColorSpace;
+              physicalMat.userData.originalMap = originalMap;
             }
-            if (customFilling.material.normalMap) {
-              customFilling.userData.originalNormalMap = customFilling.material.normalMap;
+            if (originalNormal) {
+              physicalMat.userData.originalNormalMap = originalNormal;
             }
-            customFilling.material.roughness = 0.15;
-            customFilling.material.metalness = 0.0;
+            customFilling.material = physicalMat;
           }
           eggCakeGroup.add(customFilling);
           loadedCustomFilling = customFilling;
@@ -1365,6 +1380,11 @@
     matchaGroup.add(matchaBase);
     animatedLiquidMeshes.push(matchaBase);
 
+    // 萬丹蜜紅豆立體顆粒群組（獨立於程序化底層，直接鑲嵌在 Custom_Filling 抹茶流心表面）
+    const redBeanGroup = new THREE.Group();
+    redBeanGroup.visible = false;
+    eggCakeGroup.add(redBeanGroup);
+
     const redBeanMat = new THREE.MeshPhysicalMaterial({
       color: '#58111A',
       emissive: '#2A0509',
@@ -1386,7 +1406,8 @@
       const beanMesh = new THREE.Mesh(beanGeo, redBeanMat);
       beanMesh.position.set(bx, by, bz);
       beanMesh.rotation.set(Math.random() * 0.5, angle, Math.random() * 0.5);
-      matchaGroup.add(beanMesh);
+      beanMesh.castShadow = true;
+      redBeanGroup.add(beanMesh);
     }
     flavorMeshes.matcha = matchaGroup;
     fillingContainer.add(matchaGroup);
@@ -1473,6 +1494,11 @@
     chocoGroup.add(ganacheMesh);
     animatedLiquidMeshes.push(ganacheMesh);
 
+    // 比利時 70% 生巧克力方磚群組（獨立於程序化底層，直接鑲嵌在 Custom_Filling 苦甜黑巧甘納許表面）
+    const chocoBlocksGroup = new THREE.Group();
+    chocoBlocksGroup.visible = false;
+    eggCakeGroup.add(chocoBlocksGroup);
+
     const blockOffsets = [
       { x: 0, y: 0.12, z: 0, rotY: 0.18, s: 1.0 },
       { x: -0.46, y: 0.10, z: 0.12, rotY: -0.25, s: 0.78 },
@@ -1484,7 +1510,7 @@
       boxMesh.position.set(bo.x, bo.y, bo.z);
       boxMesh.rotation.set(0.06, bo.rotY, -0.05);
       boxMesh.castShadow = true;
-      chocoGroup.add(boxMesh);
+      chocoBlocksGroup.add(boxMesh);
     });
     flavorMeshes.chocolate = chocoGroup;
     fillingContainer.add(chocoGroup);
@@ -1497,6 +1523,56 @@
     eggCakeGroup.add(stretchMesh);
 
     // ==========================================
+    // 6.1 剛出爐「暖暖熱氣蒸氣」粒子系統 (Rising Steam FX)
+    // ==========================================
+    function createSteamParticleTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+      grad.addColorStop(0.35, 'rgba(255, 250, 240, 0.22)');
+      grad.addColorStop(0.7, 'rgba(255, 245, 230, 0.07)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    const steamGroup = new THREE.Group();
+    eggCakeGroup.add(steamGroup);
+
+    const steamTexture = createSteamParticleTexture();
+    const STEAM_COUNT = 18;
+    const steamParticles = [];
+
+    for (let i = 0; i < STEAM_COUNT; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: steamTexture,
+        transparent: true,
+        opacity: 0.0,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      const sprite = new THREE.Sprite(mat);
+      steamGroup.add(sprite);
+
+      steamParticles.push({
+        sprite,
+        progress: Math.random(), // 0.0 (底層生成) ~ 1.0 (頂端消散)
+        speed: 0.22 + Math.random() * 0.18,
+        swaySpeed: 1.8 + Math.random() * 1.5,
+        swayAmp: 0.04 + Math.random() * 0.05,
+        phase: Math.random() * Math.PI * 2,
+        baseX: (Math.random() - 0.5) * 0.42,
+        baseZ: (Math.random() - 0.5) * 0.36,
+        rotSpeed: (Math.random() - 0.5) * 0.8,
+        baseScale: 0.22 + Math.random() * 0.16
+      });
+    }
+
+    // ==========================================
     // 7. 3D 模型狀態切換、加購實體同步與流動動畫迴圈
     // ==========================================
     const FLAVOR_FILLING_CONFIG = {
@@ -1506,37 +1582,60 @@
       custard: {
         visible: true,
         color: '#FFDE59', // 濃郁香草卡士達純淨暖奶黃
-        roughness: 0.10,
+        roughness: 0.08,
         emissive: '#B45309',
-        emissiveIntensity: 0.10
+        emissiveIntensity: 0.10,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        sheen: 0.45,
+        sheenColor: '#FEF08A',
+        transmission: 0.0
       },
       mochi: {
         visible: true,
         color: '#5C220E', // 琥珀深黑糖蜜濃郁醬色
-        roughness: 0.08,
+        roughness: 0.06,
         emissive: '#3D1505',
-        emissiveIntensity: 0.12
+        emissiveIntensity: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        transmission: 0.35,
+        thickness: 0.55,
+        ior: 1.46
       },
       matcha: {
         visible: true,
         color: '#426E12', // 宇治抹茶濃郁茶綠純色（擺脫烘焙黃底干擾）
-        roughness: 0.18,
+        roughness: 0.16,
         emissive: '#183006',
-        emissiveIntensity: 0.12
+        emissiveIntensity: 0.12,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.08,
+        sheen: 0.55,
+        sheenColor: '#84CC16',
+        transmission: 0.0
       },
       cheese: {
         visible: true,
         color: '#FB923C', // 熔岩金橘雙重起司
-        roughness: 0.12,
+        roughness: 0.10,
         emissive: '#C2410C',
-        emissiveIntensity: 0.14
+        emissiveIntensity: 0.14,
+        clearcoat: 0.95,
+        clearcoatRoughness: 0.06,
+        transmission: 0.28,
+        thickness: 0.45,
+        ior: 1.42
       },
       chocolate: {
         visible: true,
         color: '#281108', // 比利時 70% 苦甜深黑巧甘納許醬色
-        roughness: 0.12,
+        roughness: 0.09,
         emissive: '#140602',
-        emissiveIntensity: 0.10
+        emissiveIntensity: 0.10,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        transmission: 0.0
       }
     };
 
@@ -1553,6 +1652,8 @@
           group.visible = key === flavorId;
         });
         if (stretchMesh) stretchMesh.visible = false;
+        if (redBeanGroup) redBeanGroup.visible = (flavorId === 'matcha');
+        if (chocoBlocksGroup) chocoBlocksGroup.visible = (flavorId === 'chocolate');
         topCapMesh.visible = (flavorId === 'original');
         bottomCapMesh.visible = (flavorId === 'original');
       } else {
@@ -1567,6 +1668,8 @@
           // 僅在選『經典原味』時隱藏 blenderCustomFilling；純粹展現蓬鬆海綿蜂巢剖面
           customFilling.visible = false;
           if (stretchMesh) stretchMesh.visible = false;
+          if (redBeanGroup) redBeanGroup.visible = false;
+          if (chocoBlocksGroup) chocoBlocksGroup.visible = false;
           topCapMesh.visible = true;
           bottomCapMesh.visible = true;
         } else {
@@ -1574,6 +1677,14 @@
           customFilling.visible = true;
           topCapMesh.visible = false;
           bottomCapMesh.visible = false;
+
+          // 專屬配料：宇治抹茶顯示萬丹蜜紅豆，比利時可可顯示生巧克力方磚
+          if (redBeanGroup) {
+            redBeanGroup.visible = (flavorId === 'matcha');
+          }
+          if (chocoBlocksGroup) {
+            chocoBlocksGroup.visible = (flavorId === 'chocolate');
+          }
 
           // 僅在選『黑糖麻糬』或『雙重牽絲起司』時，額外單獨顯示中間那根動態牽絲柱 stretchMesh 配合 Custom_Filling
           if (stretchMesh) {
@@ -1589,8 +1700,8 @@
           }
 
           // 修正口味變色被黃色貼圖混濁的問題：
-          // 將原本烘焙的偏黃 map 設為 null，完整保留 normalMap（氣孔與褶皺凹凸細節）與高光澤質感，
-          // 再套用各口味的 color、roughness 與微弱自發光 emissive
+          // 將原本烘焙的偏黃 map 設為 null，完整保留 normalMap（氣孔與褶皺凹凸細節）
+          // 套用 MeshPhysicalMaterial 各口味的清漆層、半透光次表面、絲絨絨光與微弱自發光
           if (customFilling.material) {
             const mat = customFilling.material;
             if (mat.map) {
@@ -1601,8 +1712,22 @@
             }
             if (fCfg) {
               mat.color.set(fCfg.color);
-              mat.roughness = fCfg.roughness !== undefined ? fCfg.roughness : 0.14;
+              mat.roughness = fCfg.roughness !== undefined ? fCfg.roughness : 0.12;
               mat.metalness = 0.0;
+              mat.clearcoat = fCfg.clearcoat !== undefined ? fCfg.clearcoat : 0.95;
+              mat.clearcoatRoughness = fCfg.clearcoatRoughness !== undefined ? fCfg.clearcoatRoughness : 0.05;
+              mat.transmission = fCfg.transmission || 0.0;
+              mat.thickness = fCfg.thickness || 0.0;
+              mat.ior = fCfg.ior || 1.45;
+
+              if (fCfg.sheen) {
+                mat.sheen = fCfg.sheen;
+                if (!mat.sheenColor) mat.sheenColor = new THREE.Color();
+                mat.sheenColor.set(fCfg.sheenColor);
+              } else {
+                mat.sheen = 0.0;
+              }
+
               if (fCfg.emissive) {
                 mat.emissive.set(fCfg.emissive);
                 mat.emissiveIntensity = fCfg.emissiveIntensity !== undefined ? fCfg.emissiveIntensity : 0.12;
@@ -1785,7 +1910,54 @@
         const centerOpeningY = (topGroup.position.y + bottomGroup.position.y) * 0.35;
         const bobY = Math.sin(elapsed * 2.8) * 0.012 * openProgress;
         fillingToAnimate.position.y = centerOpeningY + bobY;
+
+        // 同步蜜紅豆顆粒與生巧克力方磚隨內餡浮動與拉伸
+        if (redBeanGroup && redBeanGroup.visible) {
+          redBeanGroup.position.y = fillingToAnimate.position.y;
+          redBeanGroup.scale.set(pinchXZ, stretchY, pinchXZ);
+        }
+        if (chocoBlocksGroup && chocoBlocksGroup.visible) {
+          chocoBlocksGroup.position.y = fillingToAnimate.position.y;
+          chocoBlocksGroup.scale.set(pinchXZ, stretchY, pinchXZ);
+        }
       }
+
+      // 6. 剛出爐「暖暖熱氣蒸氣」粒子動畫 (Steam FX)
+      // 當蛋糕張開 (openProgress > 0.04) 時，從內餡開口裊裊升起熱氣白煙
+      const steamActive = openProgress > 0.04;
+      steamParticles.forEach((p) => {
+        if (steamActive) {
+          p.progress += p.speed * 0.016;
+          if (p.progress > 1.0) {
+            p.progress = 0.0;
+            p.baseX = (Math.random() - 0.5) * 0.42;
+            p.baseZ = (Math.random() - 0.5) * 0.36;
+          }
+
+          // Y 軸從開口中心 (約 0.02) 裊裊升至 +0.85
+          const startY = (topGroup.position.y + bottomGroup.position.y) * 0.35 + 0.02;
+          const currentY = startY + p.progress * 0.85;
+
+          // X 與 Z 軸隨時間螺旋擺動飄散
+          const swayX = Math.sin(elapsed * p.swaySpeed + p.phase) * (p.swayAmp * (1.0 + p.progress * 1.6));
+          const swayZ = Math.cos(elapsed * (p.swaySpeed * 0.85) + p.phase) * (p.swayAmp * (1.0 + p.progress * 1.4));
+
+          p.sprite.position.set(p.baseX + swayX, currentY, p.baseZ + swayZ);
+
+          // 尺寸隨上升膨脹擴散
+          const currentScale = p.baseScale * (0.6 + p.progress * 1.6);
+          p.sprite.scale.set(currentScale, currentScale, 1.0);
+
+          // 透明度曲線：初生淡入、中段明顯、頂端完全消散（乘上 openProgress 開口權重）
+          let alpha = Math.sin(p.progress * Math.PI);
+          alpha = Math.pow(Math.max(0, alpha), 1.2) * 0.38 * openProgress;
+          p.sprite.material.opacity = alpha;
+          p.sprite.material.rotation += p.rotSpeed * 0.016;
+        } else {
+          // 闔上時熱氣迅速淡出
+          p.sprite.material.opacity *= 0.88;
+        }
+      });
 
       controls.update();
       renderer.render(scene, camera);
